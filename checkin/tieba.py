@@ -173,7 +173,10 @@ def run(logger=print, dry_run: bool = False) -> Result:
             continue
         result.ok += stats["success"] + stats["exist"]
         result.failed += len(failed)
-        result.detail("账号%d：成功 %d，已签 %d，失败 %d" % (index, stats["success"], stats["exist"], len(failed)))
+        detail = "账号%d：签到 %d 个，今日已签 %d 个" % (index, stats["success"], stats["exist"])
+        if failed:
+            detail += "，失败 %d 个" % len(failed)
+        result.detail(detail)
         logger(
             "  [账号%d] 完成：成功%d 已签%d 屏蔽%d 失败%d%s"
             % (

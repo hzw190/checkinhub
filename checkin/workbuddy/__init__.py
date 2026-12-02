@@ -26,9 +26,18 @@ def run(logger=print, dry_run: bool = False, query_only: bool = False) -> Result
             continue
         result.ok += 1
         result.detail(
-            "账号%d：任务 %s/%s，等级 %s"
+            "账号%d：任务完成 %s/%s，等级 %s"
             % (index, summary.get("done", 0), summary.get("total", 0), summary.get("level", "?"))
         )
+        credits = summary.get("credits")
+        if credits not in (None, "?"):
+            result.detail(
+                "账号%d：当前积分 %s，连签 %s 天"
+                % (index, credits, summary.get("streak", "?"))
+            )
+        sign_credit = summary.get("sign_credit")
+        if sign_credit not in (None, "?"):
+            result.detail("账号%d：今日签到 +%s 积分" % (index, sign_credit))
         logger(
             "  [账号%d] 任务 %s/%s，等级 %s"
             % (index, summary.get("done", 0), summary.get("total", 0), summary.get("level", "?"))

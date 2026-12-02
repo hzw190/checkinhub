@@ -31,50 +31,50 @@ def enabled() -> bool:
     return env("CHECKIN_PUSH").lower() in ("1", "true", "yes", "on")
 
 
-def status_text(result: Result) -> str:
-    if result.skipped:
-        return "未配置，已跳过"
-    if result.warnings:
-        return "需要处理"
-    if result.failed:
-        return "有失败"
-    return "正常"
-
-
 def build_summary(results: list[Result], now: datetime | None = None) -> tuple[str, str]:
     """生成 (标题, Markdown 正文)。标题控制在 Server酱的 32 字以内。"""
     now = now or datetime.now(BEIJING)
-    title = "CheckinHub 每日汇总 %s" % now.strftime("%m-%d")
-
-    lines = [
-        "## CheckinHub 每日汇总",
-        "",
-        "时间：%s（北京时间）" % now.strftime("%Y-%m-%d %H:%M"),
-        "",
-    ]
-    for result in results:
-        name = PLATFORM_NAMES.get(result.platform, result.platform)
-        lines.append("### %s" % name)
-        lines.append("")
-        lines.append("- 状态：%s" % status_text(result))
-        if not result.skipped:
-            lines.append("- 成功 %d，失败 %d" % (result.ok, result.failed))
-            for detail in result.details:
-                lines.append("- %s" % detail)
-        lines.append("")
-
     issues = [
         (PLATFORM_NAMES.get(result.platform, result.platform), warning)
         for result in results
         for warning in result.warnings
     ]
+    title = "CheckinHub 每日汇总 %s%s" % (now.strftime("%m-%d"), " 需处理" if issues else "")
+    heading = "## CheckinHub 每日汇总%s" % ("（需要处理）" if issues else "")
+
+    lines = [
+        heading,
+        "",
+        "时间：%s（北京时间）" % now.strftime("%Y-%m-%d %H:%M"),
+        "",
+    ]
+
     if issues:
-        lines.append("---")
-        lines.append("")
         lines.append("### 需要处理")
         lines.append("")
         for index, (name, warning) in enumerate(issues, 1):
             lines.append("%d. %s %s" % (index, name, warning))
+        lines.append("")
+        lines.append("---")
+        lines.append("")
+
+    for result in results:
+        lines.append("### %s" % PLATFORM_NAMES.get(result.platform, result.platform))
+        lines.append("")
+        if result.skipped:
+            lines.append("- 未配置，已跳过")
+        elif result.details:
+            for detail in result.details:
+                lines.append("- %s" % detail)
+            if result.failed and not result.warnings:
+                lines.append("- 有 %d 项失败，详见 Actions 日志" % result.failed)
+        elif result.failed:
+            lines.append(
+                "- 有 %d 项失败，%s"
+                % (result.failed, "见上方需要处理" if result.warnings else "详见 Actions 日志")
+            )
+        else:
+            lines.append("- 已完成")
         lines.append("")
 
     lines.append("由 CheckinHub 自动发送")

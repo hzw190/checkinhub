@@ -62,20 +62,38 @@ class EnvParseTest(unittest.TestCase):
 class SummaryTest(unittest.TestCase):
     def test_sections_and_warnings(self):
         results = [
-            Result("workbuddy", ran=True, ok=1, details=["账号1：任务 12/14，等级 5"]),
-            Result("tieba", ran=True, ok=15),
-            Result("bilibili", ran=True, failed=1, warnings=["账号1：SESSDATA 已失效"]),
+            Result(
+                "workbuddy",
+                ran=True,
+                ok=1,
+                details=["账号1：任务完成 12/14，等级 5", "账号1：当前积分 1280，连签 7 天"],
+            ),
+            Result("tieba", ran=True, ok=15, details=["账号1：签到 12 个，今日已签 3 个"]),
+            Result(
+                "bilibili",
+                ran=True,
+                failed=1,
+                details=["账号2：投币 5 枚，+50 经验"],
+                warnings=["账号1：SESSDATA 或 bili_jct 已失效，请重新登录后更新 Secret"],
+            ),
             Result("netease", skipped=True),
         ]
         title, body = build_summary(results, datetime(2026, 12, 2, 12, 30, tzinfo=BEIJING))
         self.assertLessEqual(len(title), 32)
+        self.assertTrue(title.endswith("需处理"))
         self.assertIn("2026-12-02 12:30", body)
+
+        # 需要处理必须排在所有平台前面
+        self.assertLess(body.index("### 需要处理"), body.index("### WorkBuddy"))
+
         for heading in ("### WorkBuddy", "### 百度贴吧", "### B站", "### 网易云音乐"):
             self.assertIn(heading, body)
-        self.assertIn("状态：正常", body)
-        self.assertIn("状态：需要处理", body)
-        self.assertIn("状态：未配置，已跳过", body)
-        self.assertIn("1. B站 账号1：SESSDATA 已失效", body)
+        self.assertIn("1. B站 账号1：SESSDATA 或 bili_jct 已失效", body)
+        self.assertIn("账号2：投币 5 枚，+50 经验", body)
+        self.assertIn("未配置，已跳过", body)
+
+        # 不再出现笼统的成功/失败计数
+        self.assertNotIn("成功 1，失败 0", body)
         for emoji in ("✅", "⚠️", "❌", "🎉"):
             self.assertNotIn(emoji, body)
 

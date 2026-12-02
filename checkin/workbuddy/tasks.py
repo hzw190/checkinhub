@@ -54,13 +54,14 @@ def query_usage(api: Api) -> str:
 # ---------- 基础任务 ----------
 
 
-def t_sign(api: Api, log) -> None:
+def t_sign(api: Api, log) -> dict:
     payload = api.post_json("/v2/billing/meter/daily-checkin", json={}, timeout=20)
     if payload.get("code") in (0, 200):
         data = payload.get("data") or {}
         log("   ✅签到成功 +%s积分 连签%s天" % (data.get("credit", "?"), data.get("streak_days", "?")))
-    else:
-        log("   ✅签到: %s" % (str(payload.get("msg", ""))[:40] or "已签到"))
+        return data
+    log("   ✅签到: %s" % (str(payload.get("msg", ""))[:40] or "已签到"))
+    return {}
 
 
 def t_accept_all(api: Api, log) -> None:
@@ -909,7 +910,16 @@ def run_account(index: int, token: str, query_only: bool = False) -> dict:
     def log(message: str) -> None:
         print("[%s][%s] %s" % (time.strftime("%H:%M:%S"), tag, message), flush=True)
 
-    summary = {"index": index, "done": 0, "total": 0, "rest": [], "level": "?", "energy": "?", "streak": "?"}
+    summary = {
+        "index": index,
+        "done": 0,
+        "total": 0,
+        "rest": [],
+        "level": "?",
+        "energy": "?",
+        "streak": "?",
+        "credits": "?",
+    }
     log("")
     log("👤 账号%d  %s" % (index, api.nick))
 
@@ -929,13 +939,24 @@ def run_account(index: int, token: str, query_only: bool = False) -> dict:
         "🌱 成长: 等级%s 连签%s天 能量%s 累签%s天"
         % (profile.get("level", "?"), streak.get("days", "?"), energy, signed)
     )
-    summary.update({"level": profile.get("level", "?"), "energy": energy, "streak": streak.get("days", "?")})
+    summary.update(
+        {
+            "level": profile.get("level", "?"),
+            "energy": energy,
+            "streak": streak.get("days", "?"),
+            "credits": credits,
+        }
+    )
     if query_only:
         return summary
 
     log("  ☁️ ── 云端任务 ──")
     t_accept_all(api, log)
-    t_sign(api, log)
+    sign = t_sign(api, log)
+    if sign:
+        summary.update(
+            {"sign_credit": sign.get("credit", "?"), "sign_streak": sign.get("streak_days", "?")}
+        )
     t_team_3(api, log)
     t_buddy_apps(api, log)
     t_theme(api, log)

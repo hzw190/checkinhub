@@ -26,6 +26,7 @@ class NeteaseAccount:
         self.session = make_session()
         self.ok = 0
         self.failed = 0
+        self.notes: list[str] = []
 
     def call(self, method: str, path: str, *, query_cookie: bool = False, label: str = "", **kwargs) -> dict:
         url = self.base + path
@@ -61,16 +62,19 @@ class NeteaseAccount:
         return payload
 
     def vip_sign(self) -> None:
-        self.call("POST", "/vip/sign", label="黑胶乐签")
+        payload = self.call("POST", "/vip/sign", label="黑胶乐签")
+        self.notes.append("黑胶乐签：%s" % summarize(payload))
 
     def yunbei_sign(self) -> None:
-        self.call("POST", "/yunbei/sign", query_cookie=True, label="云贝签到")
-        self.call(
+        sign = self.call("POST", "/yunbei/sign", query_cookie=True, label="云贝签到")
+        claim = self.call(
             "POST",
             "/yunbei/task/finish/v1",
             label="云贝任务领奖",
             json={"yunbeiAmount": 150},
         )
+        self.notes.append("云贝签到：%s" % summarize(sign))
+        self.notes.append("云贝任务领奖：%s" % summarize(claim))
 
     def scrobble(self) -> None:
         if not self.playlist_id:
@@ -104,6 +108,8 @@ class NeteaseAccount:
             played += 1
             time.sleep(0.2)
         print("  [账号%d] 听歌打卡上报 %d 首" % (self.index, played), flush=True)
+        if played:
+            self.notes.append("听歌打卡 %d 首" % played)
 
     def free_listen(self) -> None:
         if FREE_LISTEN_ROUNDS <= 0:
@@ -115,6 +121,7 @@ class NeteaseAccount:
             label="免费听状态",
             params={"timestamp": int(time.time() * 1000)},
         )
+        gained = 0
         for _ in range(FREE_LISTEN_ROUNDS):
             payload = self.call(
                 "POST",
@@ -124,7 +131,9 @@ class NeteaseAccount:
             )
             if not payload:
                 break
+            gained += 1
             time.sleep(0.5)
+        self.notes.append("免费听：领取 %d 次" % gained)
 
     def run(self) -> bool:
         """执行全部任务；返回 False 表示 Cookie 已失效。"""
@@ -141,6 +150,8 @@ class NeteaseAccount:
 def summarize(payload) -> str:
     if not isinstance(payload, dict):
         return str(payload)[:60]
+    if not payload:
+        return "请求失败"
     code = payload.get("code")
     if code in (0, 200, None) and not payload.get("error"):
         data = payload.get("data")
@@ -179,5 +190,8 @@ def run(logger=print, dry_run: bool = False) -> Result:
             result.warn("账号%d：MUSIC_U 已失效，请重新登录网易云后更新 Secret" % index)
         result.ok += account.ok
         result.failed += account.failed
-        result.detail("账号%d：成功 %d 项，失败 %d 项" % (index, account.ok, account.failed))
+        for note in account.notes:
+            result.detail("账号%d：%s" % (index, note))
+        if not account.notes:
+            result.detail("账号%d：任务完成" % index)
     return result
