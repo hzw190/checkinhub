@@ -1,0 +1,154 @@
+# 工具包：获取签到凭据
+
+这个文件夹里有两个小工具，专门解决「凭据从哪来」：
+
+| 工具 | 用途 | 能拿到 |
+| --- | --- | --- |
+| [`extension/`](extension/) | 浏览器扩展，登录后自动记下 Cookie | B站、网易云、贴吧 |
+| [`workbuddy-token/`](workbuddy-token/) | 本机脚本，读取 WorkBuddy 客户端登录信息 | `手机号:AT:RT` |
+
+两个工具都只在本机工作：扩展不发起网络请求，脚本只读本机文件，都不会上传任何东西。
+
+---
+
+## 一、浏览器扩展（推荐）
+
+### 安装
+
+1. 打开浏览器的扩展管理页：
+   - Edge：地址栏输入 `edge://extensions`
+   - Chrome：地址栏输入 `chrome://extensions`
+2. 打开「开发者模式」开关。
+3. 点「加载已解压的扩展程序」。
+4. 选择本仓库的 `tools/extension/` 文件夹。
+5. 点工具栏的拼图图标，把 CheckinHub 固定出来，以后点一下就能打开。
+
+> 如果你拿到的是 `checkinhub-extension.zip`，先解压，再选择解压出来的文件夹，效果一样。
+
+### 使用（三步）
+
+1. **登录**：点扩展图标 → 点某一站的「登录」（点图标或名字也可以）→ 浏览器打开对应官网 → 完成登录。
+2. **确认记录**：回到扩展，卡片上出现绿点和「已记录 1 个」，说明 Cookie 已经存下来了。
+3. **复制**：点该站右侧「复制」，或点底部「复制全部」，把内容填到 GitHub Secrets。
+
+| 站点 | 打开的官网 | 登录后需要的字段 |
+| --- | --- | --- |
+| B站 | `bilibili.com` | `SESSDATA`、`bili_jct` |
+| 网易云 | `music.163.com` | `MUSIC_U`、`__csrf`（整段 Cookie） |
+| 贴吧 | `tieba.baidu.com` | `BDUSS` |
+
+### 复制出来的格式
+
+```text
+=== BILIBILI_ACCOUNTS ===
+SESSDATA=xxxx; bili_jct=yyyy
+
+=== NETEASE_ACCOUNTS ===
+MUSIC_U=xxxx; __csrf=yyyy; ...
+
+=== TIEBA_BDUSS ===
+xxxx
+```
+
+复制全部时会带 `=== 名字 ===` 这样的分隔行。往 GitHub 里填的时候，只粘对应那段下面的内容，分隔行不要粘。
+
+几个细节：
+
+- **多账号**：退出当前账号，登录另一个账号，扩展会自动追加一条（同一账号不会重复），每个站点最多保留 10 条。
+- **网易云歌单**：弹窗底部「网易云歌单 ID」可填可不填。填了以后复制出来是 `Cookie|歌单ID`，用于听歌打卡任务。
+- **清空**：每张卡片右边的垃圾桶只清这一站；底部「清空记录」清全部。
+
+### 常见问题
+
+| 现象 | 处理 |
+| --- | --- |
+| 一直显示「未检测到登录」 | 确认登录的是当前这个浏览器、当前这个用户配置文件；登录后点一次「重新获取」 |
+| 换了浏览器登录还是不行 | `edge://extensions` → CheckinHub → 详细信息 → 网站访问权限，确认允许访问该站点（不要选「单击时」） |
+| 登录了但没自动记录 | Cookie 有时会晚几秒写入，点「重新获取」即可 |
+| 复制后签到提示 Cookie 无效 | 可能是旧快照，先点垃圾桶清空该站，重新登录后再复制 |
+| 换账号后旧账号还在 | 这是给多账号用的；不需要就在对应卡片点垃圾桶 |
+
+### 安全
+
+- 扩展只申请 `cookies`、`storage`、`tabs` 三个权限，不联网、不上传数据。
+- 复制出来的内容等于账号的登录凭证，不要发到群里，也不要提交到代码仓库。
+- 不想用了：点「清空记录」，或在扩展管理页移除。
+
+---
+
+## 二、手动获取 Cookie（不用扩展）
+
+不想装扩展，或者临时在别的电脑上操作时，可以手动复制。
+
+通用方法（三个站点一样）：
+
+1. 在浏览器里登录对应网站。
+2. 按 `F12` 打开开发者工具，切到 **Network（网络）** 面板。
+3. 按 `Ctrl+R` 刷新页面。
+4. 点列表里第一条发往该站点的请求（通常是 `www.bilibili.com` / `music.163.com` / `tieba.baidu.com` 的文档请求）。
+5. 右侧选 **Headers（标头）**，找到 **Request Headers（请求标头）** 里的 `Cookie:`，把冒号后面整行复制出来。
+
+然后按平台取字段：
+
+| 平台 | 从 Cookie 里取什么 | 填成什么格式 |
+| --- | --- | --- |
+| B站 | `SESSDATA=...` 和 `bili_jct=...` | `SESSDATA=值; bili_jct=值`（也支持 `值\|值`） |
+| 网易云 | 整行 Cookie | 原样粘贴，确认包含 `MUSIC_U` 和 `__csrf` |
+| 贴吧 | `BDUSS=...` 的值 | 只填值，不要 `BDUSS=`；值中间的 `~` 要保留 |
+
+> `SESSDATA`、`MUSIC_U`、`BDUSS` 都是 HttpOnly Cookie，在 Console 里用 `document.cookie` 读不到，必须从 Network 请求头或 Application → Cookies 里看。
+
+---
+
+## 三、WorkBuddy Token 脚本
+
+WorkBuddy 的凭据不是 Cookie，而是客户端里的 `手机号:AT:RT`。这个脚本只读本机的登录文件，不联网、不改配置。
+
+### 前置条件
+
+- 本机安装并登录过 WorkBuddy 桌面端。
+- 有 Python 3（Windows 也可以直接用 PowerShell 版本，系统自带）。
+
+### 用法
+
+```bash
+# 跨平台，输出一行：手机号:AT:RT
+python tools/workbuddy-token/get_workbuddy_token.py
+
+# JSON 格式（手机号、AT、RT 分开）
+python tools/workbuddy-token/get_workbuddy_token.py --json
+
+# Windows PowerShell（不需要 Python）
+powershell -ExecutionPolicy Bypass -File tools/workbuddy-token/Get-WorkBuddyToken.ps1
+```
+
+把输出的整行 `手机号:AT:RT` 填进 `WORKBUDDY_REFRESH_TOKEN`。
+
+### 登录文件位置
+
+| 系统 | 路径 |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\CodeBuddyExtension\Data\Public\auth\workbuddy-desktop.info` |
+| macOS | `~/Library/Application Support/CodeBuddyExtension/Data/Public/auth/workbuddy-desktop.info` |
+| Linux | `~/.config/CodeBuddyExtension/Data/Public/auth/workbuddy-desktop.info` |
+
+### 常见问题
+
+| 现象 | 处理 |
+| --- | --- |
+| 找不到登录文件 | 先打开 WorkBuddy 桌面端登录一次 |
+| 提示 `$wbEncrypted` | 新版客户端把字段加密了，脚本读不出明文；重新登录桌面端后再试 |
+| 输出为空 | 确认只登录了一个账号，重新登录一次再运行 |
+
+---
+
+## 四、凭据对照表
+
+| 平台 | GitHub Secret | 来源 |
+| --- | --- | --- |
+| WorkBuddy | `WORKBUDDY_REFRESH_TOKEN` | 本文件夹 `workbuddy-token/` 脚本 |
+| 贴吧 | `TIEBA_BDUSS` | 扩展「复制」，或手动取 `BDUSS` |
+| B站 | `BILIBILI_ACCOUNTS` | 扩展「复制」，或手动拼 `SESSDATA=...; bili_jct=...` |
+| 网易云 | `NETEASE_ACCOUNTS` | 扩展「复制」，或手动复制整行 Cookie |
+
+多账号就一行一个，不要用逗号分隔。
