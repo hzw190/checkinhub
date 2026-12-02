@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CheckinHub Cookie Helper</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header>
+    <h1>CheckinHub Cookie Helper</h1>
+    <p class="sub">登录后自动记录，数据只保存在本机浏览器</p>
+  </header>
+
+  <main id="sites">
+    <section class="card" data-site="bilibili">
+      <div class="card-head">
+        <div class="title"><strong>B站</strong><span class="dot" data-role="dot"></span><span class="state" data-role="state">未检测</span></div>
+        <label class="toggle"><input type="checkbox" data-role="enabled" />记录</label>
+      </div>
+      <div class="actions">
+        <button data-role="login">扫码 / 网页登录</button>
+        <button data-role="home">首页</button>
+        <button data-role="copy" class="primary">复制</button>
+      </div>
+      <ul class="accounts" data-role="accounts"></ul>
+    </section>
+
+    <section class="card" data-site="netease">
+      <div class="card-head">
+        <div class="title"><strong>网易云</strong><span class="dot" data-role="dot"></span><span class="state" data-role="state">未检测</span></div>
+        <label class="toggle"><input type="checkbox" data-role="enabled" />记录</label>
+      </div>
+      <div class="actions">
+        <button data-role="login">扫码 / 网页登录</button>
+        <button data-role="home">首页</button>
+        <button data-role="copy" class="primary">复制</button>
+      </div>
+      <ul class="accounts" data-role="accounts"></ul>
+    </section>
+
+    <section class="card" data-site="tieba">
+      <div class="card-head">
+        <div class="title"><strong>贴吧</strong><span class="dot" data-role="dot"></span><span class="state" data-role="state">未检测</span></div>
+        <label class="toggle"><input type="checkbox" data-role="enabled" />记录</label>
+      </div>
+      <div class="actions">
+        <button data-role="login">扫码 / 网页登录</button>
+        <button data-role="home">首页</button>
+        <button data-role="copy" class="primary">复制</button>
+      </div>
+      <ul class="accounts" data-role="accounts"></ul>
+    </section>
+  </main>
+
+  <section class="playlist">
+    <label for="playlist">网易云歌单 ID（可选，用于听歌打卡）</label>
+    <input id="playlist" inputmode="numeric" placeholder="例如 3011604420" />
+  </section>
+
+  <footer>
+    <button id="copy-all" class="primary">复制全部</button>
+    <button id="refresh">刷新</button>
+    <button id="clear" class="danger">清空记录</button>
+  </footer>
+
+  <p class="status" id="status"></p>
+  <p class="hint">B站 / 网易云 / 贴吧登录页默认是扫码，页面上也可切换账号密码登录。</p>
+
+  <script src="popup.js"></script>
+</body>
+</html>
