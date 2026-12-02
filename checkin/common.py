@@ -34,10 +34,21 @@ class Result:
     ok: int = 0
     failed: int = 0
     messages: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    details: list[str] = field(default_factory=list)
 
     def add(self, text: str) -> None:
         self.messages.append(text)
         print(text, flush=True)
+
+    def warn(self, text: str) -> None:
+        """记录需要用户处理的问题（如凭证失效），会进入每日汇总。"""
+        self.warnings.append(text)
+        print("  [!] %s" % text, flush=True)
+
+    def detail(self, text: str) -> None:
+        """每日汇总里展示的一行摘要。"""
+        self.details.append(text)
 
 
 class ConfigError(Exception):

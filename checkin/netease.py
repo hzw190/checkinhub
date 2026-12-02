@@ -53,11 +53,12 @@ class NeteaseAccount:
         print("  [账号%d] %s -> %s" % (self.index, label or path, summarize(payload)), flush=True)
         return payload
 
-    def account_info(self) -> None:
+    def account_info(self) -> dict:
         payload = self.call("POST", "/user/account", label="账号信息")
         profile = (payload.get("profile") or payload.get("data") or {})
         if isinstance(profile, dict) and profile.get("nickname"):
             print("  [账号%d] 昵称：%s" % (self.index, profile["nickname"]), flush=True)
+        return payload
 
     def vip_sign(self) -> None:
         self.call("POST", "/vip/sign", label="黑胶乐签")
@@ -125,12 +126,16 @@ class NeteaseAccount:
                 break
             time.sleep(0.5)
 
-    def run(self) -> None:
-        self.account_info()
+    def run(self) -> bool:
+        """执行全部任务；返回 False 表示 Cookie 已失效。"""
+        payload = self.account_info()
+        if not isinstance(payload, dict) or not (payload.get("account") or payload.get("profile")):
+            return False
         self.vip_sign()
         self.yunbei_sign()
         self.scrobble()
         self.free_listen()
+        return True
 
 
 def summarize(payload) -> str:
@@ -161,13 +166,18 @@ def run(logger=print, dry_run: bool = False) -> Result:
         if "MUSIC_U=" not in cookie:
             logger("  [账号%d] Cookie 缺少 MUSIC_U，跳过" % index)
             result.failed += 1
+            result.warn("账号%d：Cookie 缺少 MUSIC_U，请重新复制" % index)
             continue
         account = NeteaseAccount(base, cookie, playlist_id, index)
+        authed = True
         try:
-            account.run()
+            authed = account.run()
         except Exception as exc:
             account.failed += 1
             logger("  [账号%d] 异常：%s" % (index, exc))
+        if not authed:
+            result.warn("账号%d：MUSIC_U 已失效，请重新登录网易云后更新 Secret" % index)
         result.ok += account.ok
         result.failed += account.failed
+        result.detail("账号%d：成功 %d 项，失败 %d 项" % (index, account.ok, account.failed))
     return result

@@ -38,6 +38,9 @@ jobs:
       NETEASE_API_BASE: ${{ secrets.NETEASE_API_BASE }}
       STATE_REPO: ${{ secrets.STATE_REPO }}
       STATE_REPO_TOKEN: ${{ secrets.STATE_REPO_TOKEN }}
+      SERVERCHAN_SENDKEY: ${{ secrets.SERVERCHAN_SENDKEY }}
+      # 每天最后一次运行（UTC 04:30 = 北京 12:30）和手动触发时推送汇总
+      CHECKIN_PUSH: ${{ github.event_name == 'workflow_dispatch' || github.event.schedule == '30 4 * * *' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5

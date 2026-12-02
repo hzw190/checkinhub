@@ -7,11 +7,13 @@ import os
 import sys
 import time
 import unittest
+from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from checkin import bilibili, tieba  # noqa: E402
-from checkin.common import split_accounts  # noqa: E402
+from checkin.common import Result, split_accounts  # noqa: E402
+from checkin.push import BEIJING, build_summary  # noqa: E402
 from checkin.workbuddy.auth import parse_env_tokens  # noqa: E402
 
 
@@ -55,6 +57,27 @@ class EnvParseTest(unittest.TestCase):
             [("sess", "jct")],
         )
         self.assertEqual(bilibili.parse_accounts("sess\nsess2|jct2"), [("sess2", "jct2")])
+
+
+class SummaryTest(unittest.TestCase):
+    def test_sections_and_warnings(self):
+        results = [
+            Result("workbuddy", ran=True, ok=1, details=["账号1：任务 12/14，等级 5"]),
+            Result("tieba", ran=True, ok=15),
+            Result("bilibili", ran=True, failed=1, warnings=["账号1：SESSDATA 已失效"]),
+            Result("netease", skipped=True),
+        ]
+        title, body = build_summary(results, datetime(2026, 12, 2, 12, 30, tzinfo=BEIJING))
+        self.assertLessEqual(len(title), 32)
+        self.assertIn("2026-12-02 12:30", body)
+        for heading in ("### WorkBuddy", "### 百度贴吧", "### B站", "### 网易云音乐"):
+            self.assertIn(heading, body)
+        self.assertIn("状态：正常", body)
+        self.assertIn("状态：需要处理", body)
+        self.assertIn("状态：未配置，已跳过", body)
+        self.assertIn("1. B站 账号1：SESSDATA 已失效", body)
+        for emoji in ("✅", "⚠️", "❌", "🎉"):
+            self.assertNotIn(emoji, body)
 
 
 class WbiTest(unittest.TestCase):

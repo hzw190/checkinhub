@@ -8,7 +8,7 @@ import argparse
 import os
 import sys
 
-from . import bilibili, netease, tieba
+from . import bilibili, netease, push, tieba
 from .common import STATE_DIR, ConfigError, Result, banner, env, setup_stdout
 from .workbuddy import refresh as workbuddy_refresh
 from .workbuddy import run as workbuddy_run
@@ -56,6 +56,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="只读任务，不发送写请求")
     parser.add_argument("--query", action="store_true", help="WorkBuddy 只查询，不做任务")
     parser.add_argument("--refresh", action="store_true", help="只刷新 WorkBuddy Token")
+    parser.add_argument("--push", action="store_true", help="强制发送 Server酱每日汇总")
     args = parser.parse_args(argv)
 
     if args.list:
@@ -104,6 +105,9 @@ def main(argv: list[str] | None = None) -> int:
         print("  %-10s 成功 %d / 失败 %d" % (result.platform, result.ok, result.failed), flush=True)
         if result.ran and result.ok == 0 and result.failed > 0:
             exit_code = 1
+
+    if not args.dry_run:
+        push.push_daily(results, force=args.push)
     return exit_code
 
 

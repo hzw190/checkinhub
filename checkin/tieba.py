@@ -169,9 +169,11 @@ def run(logger=print, dry_run: bool = False) -> Result:
         except Exception as exc:
             result.failed += 1
             logger("  [账号%d] 失败：%s" % (index, exc))
+            result.warn("账号%d：签到失败（%s），请重新登录贴吧后更新 TIEBA_BDUSS" % (index, str(exc)[:50]))
             continue
         result.ok += stats["success"] + stats["exist"]
         result.failed += len(failed)
+        result.detail("账号%d：成功 %d，已签 %d，失败 %d" % (index, stats["success"], stats["exist"], len(failed)))
         logger(
             "  [账号%d] 完成：成功%d 已签%d 屏蔽%d 失败%d%s"
             % (

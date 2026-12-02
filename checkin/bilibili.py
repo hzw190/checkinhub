@@ -394,9 +394,12 @@ def run(logger=print, dry_run: bool = False) -> Result:
         try:
             if account.run() == 0:
                 result.ok += 1
+                result.detail("账号%d：登录正常，任务完成" % index)
             else:
                 result.failed += 1
+                result.warn("账号%d：SESSDATA 或 bili_jct 已失效，请重新登录后更新 Secret" % index)
         except Exception as exc:
             result.failed += 1
             logger("  [账号%d] 异常：%s" % (index, exc))
+            result.detail("账号%d：执行异常" % index)
     return result

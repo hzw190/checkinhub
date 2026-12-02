@@ -22,8 +22,13 @@ def run(logger=print, dry_run: bool = False, query_only: bool = False) -> Result
         except Exception as exc:
             result.failed += 1
             logger("  [账号%d] 异常：%s" % (index, exc))
+            result.warn("账号%d：执行失败，若为登录问题请重新运行 Token 脚本更新 Secret" % index)
             continue
         result.ok += 1
+        result.detail(
+            "账号%d：任务 %s/%s，等级 %s"
+            % (index, summary.get("done", 0), summary.get("total", 0), summary.get("level", "?"))
+        )
         logger(
             "  [账号%d] 任务 %s/%s，等级 %s"
             % (index, summary.get("done", 0), summary.get("total", 0), summary.get("level", "?"))

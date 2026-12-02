@@ -9,6 +9,25 @@
 - 支持多账号，一行一个账号
 - 带一个浏览器扩展，登录后自动记录 Cookie，不用手动翻开发者工具
 
+## 写在前面：可以让 AI 帮你配置
+
+不想自己一步步点，可以把仓库交给 AI（ZCode、Claude Code、Codex 等都可以），让它读完 README 和 `tools/README.md`，带你完成 GitHub Actions 的全部配置。
+
+复制下面这段发给它：
+
+> 我正在配置 CheckinHub 每日签到，请你作为助手帮我完成 GitHub Actions 的全部配置。
+>
+> 先阅读仓库根目录的 README.md 和 tools/README.md，然后按顺序带我操作，每一步都告诉我具体点哪里：
+>
+> 1. 仓库准备：确认这是一个私有仓库；如果还没有，教我在 GitHub 新建仓库并推送代码。
+> 2. 获取凭据：四类凭据分别是 WorkBuddy 的 `手机号:AT:RT`、贴吧 BDUSS、B站 SESSDATA 和 bili_jct、网易云 MUSIC_U 和 __csrf。优先引导我用 `tools/extension` 浏览器扩展获取，扩展装不上再用手动方式。
+> 3. 配置 Secrets：在 GitHub 仓库的 Settings → Secrets and variables → Actions 里，按 README 的表格逐个添加 `WORKBUDDY_REFRESH_TOKEN`、`TIEBA_BDUSS`、`BILIBILI_ACCOUNTS`、`NETEASE_ACCOUNTS`；如果我要微信推送，再加 `SERVERCHAN_SENDKEY`。
+> 4. 可选：帮我建一个私有状态仓库，创建只有 Contents 读写权限的 fine-grained PAT，配置 `STATE_REPO` 和 `STATE_REPO_TOKEN`，用来保存 WorkBuddy 轮换后的 Token。
+> 5. 首次运行：到 Actions → Daily Check-in → Run workflow，平台选 all；运行结束后帮我读日志，告诉我每个平台的结果和失败原因。
+> 6. 最后确认定时任务已启用（每天北京时间 06:30 和 12:30），以及每日汇总会在当天最后一次运行后推送。
+>
+> 注意：我贴给你的凭据只用于填入 Secrets，不要写进代码、日志或提交记录。遇到 README 没写清楚的地方先问我，不要自己猜。
+
 ## 每天做什么
 
 | 平台 | 自动完成 | 需要的 Secret |
@@ -84,6 +103,7 @@ python tools/workbuddy-token/get_workbuddy_token.py
 | `STATE_REPO` | 私有状态仓库，保存 WorkBuddy 轮换后的 Token | 每次运行后 Token 不保存，下次要重新填 |
 | `STATE_REPO_TOKEN` | 对 `STATE_REPO` 有 Contents 读写权限的 fine-grained PAT | 同上 |
 | `NETEASE_API_BASE` | 自己的网易云 API 实例地址 | 工作流会临时启动一个，跑完销毁 |
+| `SERVERCHAN_SENDKEY` | Server酱 SendKey，用于微信推送每日汇总 | 不推送 |
 
 想保存 WorkBuddy 轮换后的 Token：
 
@@ -92,6 +112,64 @@ python tools/workbuddy-token/get_workbuddy_token.py
 3. 在本仓库添加 `STATE_REPO`（填 `用户名/仓库名`）和 `STATE_REPO_TOKEN`（填 PAT）。
 
 B站每天最多投 5 枚币，账号到 6 级后自动停止。想调整的话，在 `.github/workflows/daily.yml` 的 `env` 里加一行 `BILIBILI_COIN_MAX: "10"`（设 `0` 关闭）。
+
+## 每日微信推送（可选，Server酱）
+
+每天最后一次运行（北京时间 12:30）结束后，会把当天各平台的结果汇总发到微信；哪个平台的 Cookie 或 Token 失效，也会写在里面。
+
+### 开启方法
+
+1. 打开 [sct.ftqq.com](https://sct.ftqq.com)，用微信扫码登录。
+2. 复制页面上的 **SendKey**。
+3. 到仓库 `Settings → Secrets and variables → Actions`，新建 `SERVERCHAN_SENDKEY`，粘贴 SendKey。
+
+手动运行一次工作流也会推送，方便测试。不配置就不推送，其他功能不受影响。
+
+### 推送内容示例
+
+```text
+## CheckinHub 每日汇总
+
+时间：2026-12-02 12:30（北京时间）
+
+### WorkBuddy
+
+- 状态：正常
+- 成功 1，失败 0
+- 账号1：任务 12/14，等级 5
+
+### 百度贴吧
+
+- 状态：正常
+- 成功 15，失败 0
+- 账号1：成功 12，已签 3，失败 0
+
+### B站
+
+- 状态：需要处理
+- 成功 1，失败 0
+- 账号1：登录正常，任务完成
+
+### 网易云音乐
+
+- 状态：未配置，已跳过
+
+---
+
+### 需要处理
+
+1. B站 账号1：SESSDATA 或 bili_jct 已失效，请重新登录后更新 Secret
+
+由 CheckinHub 自动发送
+```
+
+推送里只有统计和提醒，不包含任何 Cookie 或 Token。
+
+本地想测试推送：
+
+```bash
+SERVERCHAN_SENDKEY=你的SendKey CHECKIN_PUSH=1 python -m checkin all
+```
 
 ## 定时
 
@@ -129,6 +207,7 @@ python -m unittest discover -s tests
 | 网易云请求失败 | 看日志里有没有 `api-enhanced ready`；如果填了 `NETEASE_API_BASE`，检查那个实例是否可达 |
 | WorkBuddy 续期失败 | RT 失效了，重新运行 Token 脚本并更新 Secret |
 | 扩展一直显示「未检测到登录」 | 确认登录的是同一个浏览器配置文件；到扩展详情里允许该站点的网站访问权限 |
+| 没有收到 Server酱推送 | 确认 `SERVERCHAN_SENDKEY` 已填写；推送只在当天最后一次运行（北京 12:30）和手动运行时发送 |
 | 两个仓库同时跑 WorkBuddy | 不要这样做：同一账号的 RT 会互相覆盖 |
 
 ## 目录结构
@@ -141,6 +220,7 @@ checkin/                    签到主程序（Python）
   tieba.py
   bilibili.py
   netease.py
+  push.py                   Server酱每日汇总推送
 .github/workflows/daily.yml 唯一的定时工作流
 tools/                      获取凭据的工具
   extension/                浏览器扩展：登录后自动记录 Cookie
@@ -154,4 +234,5 @@ tests/                      单元测试
 
 - Cookies 和 Token 只存在两个地方：你浏览器的本地存储，和 GitHub 仓库的 Secrets。
 - 工作流日志不会打印任何凭证。
+- Server酱推送只包含统计和提醒，不包含任何 Cookie 或 Token。
 - 建议使用私有仓库；如果公开，至少确保 Secrets 里没有可被读取的内容（Secrets 本身不会暴露）。
