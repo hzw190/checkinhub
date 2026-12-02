@@ -60,9 +60,7 @@ header h1 { font-size: 15.5px; font-weight: 700; margin: 0; letter-spacing: -0.2
   overflow: hidden;
 }
 .site-icon img { width: 100%; height: 100%; display: block; object-fit: contain; }
-/* 三个 SVG 自带留白不同，按视觉大小统一到贴吧图标 */
-.site-icon img.bili,
-.site-icon img.netease { transform: scale(0.74); }
+/* 三个 SVG 的画面都已在文件内缩到 90%（51.2–972.8），这里不再做任何缩放 */
 
 .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 
@@ -83,8 +81,18 @@ header h1 { font-size: 15.5px; font-weight: 700; margin: 0; letter-spacing: -0.2
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--border); flex: none; }
 .dot.on { background: var(--ok); }
 
-.toggle { display: flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--muted); flex: none; }
-.toggle input { margin: 0; }
+.login {
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: var(--bg);
+  color: var(--fg);
+  cursor: pointer;
+}
+.login:hover { border-color: var(--primary); color: var(--primary); }
 
 .copy {
   flex: none;

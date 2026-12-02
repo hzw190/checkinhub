@@ -65,12 +65,9 @@ B站自动投币默认每天最多 5 枚（投币经验 50/天），账号到 6 
 
 1. 打开 `chrome://extensions`（Edge 为 `edge://extensions`），开启「开发者模式」。
 2. 点击「加载已解压的扩展程序」，选择本仓库的 `extension/` 目录。
-3. 点扩展图标，三个站点默认都开启「记录」。
-4. 点对应站点的「网页登录」：
-   - B站：`passport.bilibili.com`；
-   - 网易云：`music.163.com` 登录页；
-   - 贴吧：百度通行证登录页。
-5. 登录成功后扩展会自动记录 Cookie，弹窗里显示「已记录 N 个」。
+3. 点扩展图标，三个站点都会自动记录 Cookie。
+4. 点站点图标、名称或「登录」按钮，会打开对应官网：`bilibili.com` / `music.163.com` / `tieba.baidu.com`。
+5. 在官网登录成功后扩展会自动记录，弹窗里显示「已记录 N 个」。
 6. 点单站「复制」或底部「复制全部」，粘贴到 GitHub Secrets 或发给 AI 配置。
 
 说明：
@@ -79,7 +76,6 @@ B站自动投币默认每天最多 5 枚（投币经验 50/天），账号到 6 
 - 扩展使用 `chrome.cookies` API，可以读取 `SESSDATA` / `MUSIC_U` / `BDUSS` 这类 HttpOnly Cookie（网页 JS 读不到）。
 - 每个站点最多保留 10 个账号快照；切换账号重新登录会自动追加。
 - 网易云歌单 ID 可以直接在弹窗底部填写，复制时会拼成 `cookie|playlist_id`。
-- 关闭某个站点的「记录」后，该站点不再自动保存。
 
 ## WorkBuddy Token 提取脚本（跨平台）
 

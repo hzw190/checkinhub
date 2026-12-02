@@ -6,7 +6,7 @@ const STORAGE_KEY = "checkinhub";
 const SITES = {
   bilibili: {
     label: "B站",
-    login: "https://passport.bilibili.com/login",
+    login: "https://www.bilibili.com/",
     format(data) {
       return `SESSDATA=${data.SESSDATA}; bili_jct=${data.bili_jct}`;
     },
@@ -14,7 +14,7 @@ const SITES = {
   },
   netease: {
     label: "网易云",
-    login: "https://music.163.com/#/login",
+    login: "https://music.163.com/",
     format(data, playlist) {
       return playlist ? `${data.cookie}|${playlist}` : data.cookie;
     },
@@ -22,7 +22,7 @@ const SITES = {
   },
   tieba: {
     label: "贴吧",
-    login: "https://passport.baidu.com/v2/?login&tpl=tb",
+    login: "https://tieba.baidu.com/",
     format(data) {
       return data.BDUSS;
     },
@@ -31,7 +31,7 @@ const SITES = {
 };
 
 const DEFAULTS = {
-  settings: { bilibili: true, netease: true, tieba: true, playlistId: "" },
+  settings: { playlistId: "" },
   accounts: { bilibili: [], netease: [], tieba: [] },
 };
 
@@ -85,8 +85,6 @@ function render() {
     const card = document.querySelector(`.card[data-site="${siteKey}"]`);
     if (!card) continue;
 
-    card.querySelector('[data-role="enabled"]').checked = Boolean(state.settings[siteKey]);
-
     const accounts = state.accounts[siteKey] || [];
     const dot = card.querySelector('[data-role="dot"]');
     const stateText = card.querySelector('[data-role="state"]');
@@ -118,16 +116,6 @@ function copyAll() {
 function bindEvents() {
   for (const [siteKey, site] of Object.entries(SITES)) {
     const card = document.querySelector(`.card[data-site="${siteKey}"]`);
-
-    card.querySelector('[data-role="enabled"]').addEventListener("change", async (event) => {
-      state.settings[siteKey] = event.target.checked;
-      await saveState();
-      if (event.target.checked) {
-        await chrome.runtime.sendMessage({ type: "capture", site: siteKey });
-        await loadState();
-        render();
-      }
-    });
 
     card.querySelectorAll('[data-role="login"]').forEach((button) => {
       button.addEventListener("click", () => {

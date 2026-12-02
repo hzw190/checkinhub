@@ -74,7 +74,6 @@ async function capture(siteKey) {
   if (!site) return null;
 
   const state = await loadState();
-  if (!state.settings[siteKey]) return null;
 
   // 四路合并：按名字、按 URL、按域名、全量扫描，避免漏掉父域/host-only Cookie
   const seen = new Set();
@@ -136,8 +135,11 @@ async function capture(siteKey) {
   let data;
   let idValue;
   if (site.pick === null) {
+    // 同一个 Cookie 名可能落在多个域名/路径下，按名字去重，避免拼出几十个重复项
     data = {
-      cookie: cookies.map((cookie) => `${cookie.name}=${cookie.value}`).join("; "),
+      cookie: Object.entries(map)
+        .map(([name, value]) => `${name}=${value}`)
+        .join("; "),
     };
     idValue = map[site.idField] || "";
   } else {
