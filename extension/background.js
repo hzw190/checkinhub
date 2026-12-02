@@ -8,21 +8,21 @@
 const SITES = {
   bilibili: {
     label: "B站",
-    domain: "bilibili.com",
+    domains: ["bilibili.com"],
     required: ["SESSDATA", "bili_jct"],
     pick: ["SESSDATA", "bili_jct", "DedeUserID"],
     idField: "DedeUserID",
   },
   netease: {
     label: "网易云",
-    domain: "music.163.com",
+    domains: ["music.163.com", "163.com"],
     required: ["MUSIC_U"],
     pick: null, // 保存完整 Cookie
     idField: "MUSIC_U",
   },
   tieba: {
     label: "贴吧",
-    domain: "baidu.com",
+    domains: ["tieba.baidu.com", "baidu.com"],
     required: ["BDUSS"],
     pick: ["BDUSS"],
     idField: "BDUSS",
@@ -48,12 +48,14 @@ async function saveState(state) {
   await chrome.storage.local.set({ [STORAGE_KEY]: state });
 }
 
+function matchesSite(domain, site) {
+  const clean = String(domain || "").replace(/^\./, "").toLowerCase();
+  return site.domains.some((base) => clean === base || clean.endsWith("." + base));
+}
+
 function siteOfDomain(domain) {
-  const clean = String(domain || "").replace(/^\./, "");
   for (const [key, site] of Object.entries(SITES)) {
-    if (clean === site.domain || clean.endsWith("." + site.domain)) {
-      return key;
-    }
+    if (matchesSite(domain, site)) return key;
   }
   return null;
 }
@@ -71,7 +73,8 @@ async function capture(siteKey) {
   const state = await loadState();
   if (!state.settings[siteKey]) return null;
 
-  const cookies = await chrome.cookies.getAll({ domain: site.domain });
+  const all = await chrome.cookies.getAll({});
+  const cookies = all.filter((cookie) => matchesSite(cookie.domain, site));
   const map = {};
   for (const cookie of cookies) {
     // 同名 Cookie 可能有多个域/路径，优先保留根路径
@@ -80,7 +83,10 @@ async function capture(siteKey) {
     }
   }
   if (!site.required.every((name) => map[name])) {
-    return null;
+    return {
+      missing: site.required.filter((name) => !map[name]),
+      found: Object.keys(map).slice(0, 15),
+    };
   }
 
   let data;

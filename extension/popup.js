@@ -39,6 +39,7 @@ const DEFAULTS = {
 };
 
 let state = DEFAULTS;
+let diagnostics = {};
 
 async function loadState() {
   const stored = await chrome.storage.local.get(STORAGE_KEY);
@@ -82,7 +83,11 @@ function copyText(text) {
 
 async function refreshFromCookies() {
   try {
-    await chrome.runtime.sendMessage({ type: "capture-all" });
+    const response = await chrome.runtime.sendMessage({ type: "capture-all" });
+    diagnostics = {};
+    for (const [siteKey, value] of Object.entries(response?.result || {})) {
+      if (value && value.missing) diagnostics[siteKey] = value;
+    }
     await loadState();
     render();
   } catch (error) {
@@ -102,7 +107,21 @@ function render() {
     const dot = card.querySelector('[data-role="dot"]');
     const stateText = card.querySelector('[data-role="state"]');
     dot.classList.toggle("on", accounts.length > 0);
-    stateText.textContent = accounts.length ? `已记录 ${accounts.length} 个` : "未检测到登录";
+    if (accounts.length) {
+      stateText.textContent = `已记录 ${accounts.length} 个`;
+      stateText.title = "";
+    } else {
+      const diagnostic = diagnostics[siteKey];
+      if (diagnostic && diagnostic.missing) {
+        stateText.textContent = `未检测到（缺少 ${diagnostic.missing.join(" / ")}）`;
+        stateText.title = diagnostic.found.length
+          ? `已看到 Cookie：${diagnostic.found.join(", ")}`
+          : "该域名下没有找到任何 Cookie";
+      } else {
+        stateText.textContent = "未检测到登录";
+        stateText.title = "";
+      }
+    }
 
     const list = card.querySelector('[data-role="accounts"]');
     list.textContent = "";
@@ -169,7 +188,9 @@ function bindEvents() {
       state.settings[siteKey] = event.target.checked;
       await saveState();
       if (event.target.checked) {
-        await chrome.runtime.sendMessage({ type: "capture", site: siteKey });
+        const response = await chrome.runtime.sendMessage({ type: "capture", site: siteKey });
+        if (response?.record?.missing) diagnostics[siteKey] = response.record;
+        else delete diagnostics[siteKey];
         await loadState();
         render();
       }
