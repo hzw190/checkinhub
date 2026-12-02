@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CheckinHub Cookie Helper",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "description": "登录 B站 / 网易云 / 贴吧后自动记录 Cookie，一键复制到 CheckinHub。数据只保存在本机浏览器。",
   "permissions": [
     "cookies",
