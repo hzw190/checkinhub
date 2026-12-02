@@ -9,7 +9,7 @@ const SITES = {
   bilibili: {
     label: "B站",
     domains: ["bilibili.com"],
-    urls: ["https://www.bilibili.com/"],
+    urls: ["https://www.bilibili.com/", "https://passport.bilibili.com/"],
     required: ["SESSDATA", "bili_jct"],
     pick: ["SESSDATA", "bili_jct", "DedeUserID"],
     idField: "DedeUserID",
@@ -17,7 +17,7 @@ const SITES = {
   netease: {
     label: "网易云",
     domains: ["music.163.com", "163.com"],
-    urls: ["https://music.163.com/"],
+    urls: ["https://music.163.com/", "https://www.163.com/"],
     required: ["MUSIC_U"],
     pick: null, // 保存完整 Cookie
     idField: "MUSIC_U",
@@ -25,7 +25,7 @@ const SITES = {
   tieba: {
     label: "贴吧",
     domains: ["tieba.baidu.com", "baidu.com"],
-    urls: ["https://tieba.baidu.com/"],
+    urls: ["https://tieba.baidu.com/", "https://passport.baidu.com/"],
     required: ["BDUSS"],
     pick: ["BDUSS"],
     idField: "BDUSS",
@@ -76,21 +76,50 @@ async function capture(siteKey) {
   const state = await loadState();
   if (!state.settings[siteKey]) return null;
 
-  // 按 URL 查询最可靠：会自动包含父域（如 .163.com / .baidu.com）的 Cookie
+  // 四路合并：按名字、按 URL、按域名、全量扫描，避免漏掉父域/host-only Cookie
   const seen = new Set();
-  const cookies = [];
-  for (const url of site.urls || ["https://" + site.domains[0] + "/"]) {
-    const list = await chrome.cookies.getAll({ url });
-    for (const cookie of list) {
+  const collected = [];
+  const addAll = (list) => {
+    for (const cookie of list || []) {
       const key = cookie.name + "|" + cookie.domain + "|" + cookie.path;
       if (!seen.has(key)) {
         seen.add(key);
-        cookies.push(cookie);
+        collected.push(cookie);
       }
     }
+  };
+  const names = new Set([...site.required, ...(site.pick || [])]);
+  for (const name of names) {
+    try {
+      addAll(await chrome.cookies.getAll({ name }));
+    } catch (error) {
+      // 没有对应域权限时忽略
+    }
   }
+  for (const url of site.urls || []) {
+    try {
+      addAll(await chrome.cookies.getAll({ url }));
+    } catch (error) {
+      // 忽略单个 URL 失败
+    }
+  }
+  for (const domain of site.domains) {
+    try {
+      addAll(await chrome.cookies.getAll({ domain }));
+    } catch (error) {
+      // 忽略单个域名失败
+    }
+  }
+  try {
+    const all = await chrome.cookies.getAll({});
+    addAll(all.filter((cookie) => matchesSite(cookie.domain, site)));
+  } catch (error) {
+    // 忽略全量扫描失败
+  }
+  const cookies = collected;
+  const relevant = cookies.filter((cookie) => matchesSite(cookie.domain, site));
   const map = {};
-  for (const cookie of cookies) {
+  for (const cookie of relevant) {
     // 同名 Cookie 可能有多个域/路径，优先保留根路径
     if (!(cookie.name in map) || cookie.path === "/") {
       map[cookie.name] = cookie.value;
@@ -100,7 +129,7 @@ async function capture(siteKey) {
     return {
       missing: site.required.filter((name) => !map[name]),
       found: Object.keys(map).slice(0, 15),
-      foundDomains: cookies.slice(0, 10).map((cookie) => cookie.name + "@" + cookie.domain),
+      foundDomains: relevant.slice(0, 12).map((cookie) => cookie.name + "@" + cookie.domain),
     };
   }
 

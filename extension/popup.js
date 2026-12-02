@@ -115,9 +115,7 @@ function render() {
       meta.textContent = "";
       const info = diagnostics[siteKey];
       if (info && info.missing) {
-        const seen = (info.found || []).slice(0, 6);
-        diag.textContent = `缺少 ${info.missing.join(" / ")}；` +
-          (seen.length ? `已看到：${seen.join("、")}` : "该页面下没有读到 Cookie");
+        diag.textContent = `缺少 ${info.missing.join(" / ")}`;
       } else {
         diag.textContent = "";
       }
