@@ -1,5 +1,7 @@
 # CheckinHub
 
+[![Daily Check-in](https://github.com/hzw190/checkinhub/actions/workflows/daily.yml/badge.svg)](https://github.com/hzw190/checkinhub/actions/workflows/daily.yml)
+
 每天自动签到：**WorkBuddy、百度贴吧、B站、网易云音乐**。
 
 一个仓库、一个 GitHub Actions 工作流就能跑完，不需要服务器，也不需要一直开着电脑。
@@ -8,6 +10,8 @@
 - 哪个平台没配置就自动跳过，不会让工作流失败
 - 支持多账号，一行一个账号
 - 带一个浏览器扩展，登录后自动记录 Cookie，不用手动翻开发者工具
+
+如果你在找这些方案，这个项目应该对得上：贴吧自动签到、B站每日任务与粉丝牌点亮、网易云听歌打卡、WorkBuddy 积分任务，以及「跑在 GitHub Actions 上、不用服务器的多平台签到脚本」。
 
 ## 写在前面：可以让 AI 帮你配置
 
