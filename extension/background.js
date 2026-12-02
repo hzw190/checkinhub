@@ -9,6 +9,7 @@ const SITES = {
   bilibili: {
     label: "B站",
     domains: ["bilibili.com"],
+    urls: ["https://www.bilibili.com/"],
     required: ["SESSDATA", "bili_jct"],
     pick: ["SESSDATA", "bili_jct", "DedeUserID"],
     idField: "DedeUserID",
@@ -16,6 +17,7 @@ const SITES = {
   netease: {
     label: "网易云",
     domains: ["music.163.com", "163.com"],
+    urls: ["https://music.163.com/"],
     required: ["MUSIC_U"],
     pick: null, // 保存完整 Cookie
     idField: "MUSIC_U",
@@ -23,6 +25,7 @@ const SITES = {
   tieba: {
     label: "贴吧",
     domains: ["tieba.baidu.com", "baidu.com"],
+    urls: ["https://tieba.baidu.com/"],
     required: ["BDUSS"],
     pick: ["BDUSS"],
     idField: "BDUSS",
@@ -73,8 +76,19 @@ async function capture(siteKey) {
   const state = await loadState();
   if (!state.settings[siteKey]) return null;
 
-  const all = await chrome.cookies.getAll({});
-  const cookies = all.filter((cookie) => matchesSite(cookie.domain, site));
+  // 按 URL 查询最可靠：会自动包含父域（如 .163.com / .baidu.com）的 Cookie
+  const seen = new Set();
+  const cookies = [];
+  for (const url of site.urls || ["https://" + site.domains[0] + "/"]) {
+    const list = await chrome.cookies.getAll({ url });
+    for (const cookie of list) {
+      const key = cookie.name + "|" + cookie.domain + "|" + cookie.path;
+      if (!seen.has(key)) {
+        seen.add(key);
+        cookies.push(cookie);
+      }
+    }
+  }
   const map = {};
   for (const cookie of cookies) {
     // 同名 Cookie 可能有多个域/路径，优先保留根路径
@@ -86,6 +100,7 @@ async function capture(siteKey) {
     return {
       missing: site.required.filter((name) => !map[name]),
       found: Object.keys(map).slice(0, 15),
+      foundDomains: cookies.slice(0, 10).map((cookie) => cookie.name + "@" + cookie.domain),
     };
   }
 

@@ -60,7 +60,7 @@ function formatTime(ts) {
 function setStatus(text, isError = false) {
   const node = document.getElementById("status");
   node.textContent = text;
-  node.className = "status" + (isError ? " error" : "");
+  node.className = "toast" + (isError ? " error" : "");
   if (text) {
     clearTimeout(setStatus.timer);
     setStatus.timer = setTimeout(() => {
@@ -70,8 +70,7 @@ function setStatus(text, isError = false) {
 }
 
 function formatForSite(siteKey, record) {
-  const site = SITES[siteKey];
-  return site.format(record.data, state.settings.playlistId);
+  return SITES[siteKey].format(record.data, state.settings.playlistId);
 }
 
 function copyText(text) {
@@ -97,64 +96,32 @@ function render() {
     const card = document.querySelector(`.card[data-site="${siteKey}"]`);
     if (!card) continue;
 
-    const enabled = card.querySelector('[data-role="enabled"]');
-    enabled.checked = Boolean(state.settings[siteKey]);
+    card.querySelector('[data-role="enabled"]').checked = Boolean(state.settings[siteKey]);
 
     const accounts = state.accounts[siteKey] || [];
+    const latest = accounts[0];
     const dot = card.querySelector('[data-role="dot"]');
     const stateText = card.querySelector('[data-role="state"]');
+    const meta = card.querySelector('[data-role="meta"]');
+    const diag = card.querySelector('[data-role="diag"]');
+
     dot.classList.toggle("on", accounts.length > 0);
     if (accounts.length) {
       stateText.textContent = `已记录 ${accounts.length} 个`;
-      stateText.title = "";
+      meta.textContent = `${latest.id} · ${formatTime(latest.ts)}` + (accounts.length > 1 ? ` · 共 ${accounts.length} 个` : "");
+      diag.textContent = "";
     } else {
-      const diagnostic = diagnostics[siteKey];
-      if (diagnostic && diagnostic.missing) {
-        stateText.textContent = `未检测到（缺少 ${diagnostic.missing.join(" / ")}）`;
-        stateText.title = diagnostic.found.length
-          ? `已看到 Cookie：${diagnostic.found.join(", ")}`
-          : "该域名下没有找到任何 Cookie";
+      stateText.textContent = "未检测到登录";
+      meta.textContent = "";
+      const info = diagnostics[siteKey];
+      if (info && info.missing) {
+        const seen = (info.found || []).slice(0, 6);
+        diag.textContent = `缺少 ${info.missing.join(" / ")}；` +
+          (seen.length ? `已看到：${seen.join("、")}` : "该页面下没有读到 Cookie");
       } else {
-        stateText.textContent = "未检测到登录";
-        stateText.title = "";
+        diag.textContent = "";
       }
     }
-
-    const list = card.querySelector('[data-role="accounts"]');
-    list.textContent = "";
-    accounts.forEach((record, index) => {
-      const item = document.createElement("li");
-
-      const meta = document.createElement("span");
-      meta.className = "meta";
-      meta.textContent = `${record.id} · ${formatTime(record.ts)}`;
-      item.appendChild(meta);
-
-      const ops = document.createElement("span");
-      ops.className = "ops";
-
-      const copy = document.createElement("button");
-      copy.textContent = "复制";
-      copy.addEventListener("click", async () => {
-        await copyText(formatForSite(siteKey, record));
-        setStatus(`已复制 ${site.label} 凭据`);
-      });
-      ops.appendChild(copy);
-
-      const remove = document.createElement("button");
-      remove.textContent = "删除";
-      remove.className = "danger";
-      remove.addEventListener("click", async () => {
-        state.accounts[siteKey].splice(index, 1);
-        await saveState();
-        render();
-        setStatus(`已删除 ${site.label} 记录`);
-      });
-      ops.appendChild(remove);
-
-      item.appendChild(ops);
-      list.appendChild(item);
-    });
   }
 
   document.getElementById("playlist").value = state.settings.playlistId || "";
@@ -193,8 +160,10 @@ function bindEvents() {
       }
     });
 
-    card.querySelector('[data-role="login"]').addEventListener("click", () => {
-      chrome.tabs.create({ url: site.login });
+    card.querySelectorAll('[data-role="login"]').forEach((button) => {
+      button.addEventListener("click", () => {
+        chrome.tabs.create({ url: site.login });
+      });
     });
 
     card.querySelector('[data-role="copy"]').addEventListener("click", async () => {
@@ -206,6 +175,14 @@ function bindEvents() {
       await copyText(accounts.map((record) => formatForSite(siteKey, record)).join("\n"));
       setStatus(`已复制 ${site.label} 凭据`);
     });
+
+    card.querySelector('[data-role="clear"]').addEventListener("click", async () => {
+      if (!confirm(`清空 ${site.label} 的记录？`)) return;
+      state.accounts[siteKey] = [];
+      await saveState();
+      render();
+      setStatus(`已清空 ${site.label} 记录`);
+    });
   }
 
   document.getElementById("playlist").addEventListener("input", async (event) => {
@@ -215,7 +192,7 @@ function bindEvents() {
   });
 
   document.getElementById("refresh").addEventListener("click", () => {
-    refreshFromCookies().then(() => setStatus("已刷新"));
+    refreshFromCookies().then(() => setStatus("已重新获取"));
   });
 
   document.getElementById("copy-all").addEventListener("click", copyAll);

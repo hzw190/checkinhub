@@ -8,60 +8,87 @@
 </head>
 <body>
   <header>
+    <span class="logo">🍪</span>
     <h1>CheckinHub Cookie Helper</h1>
   </header>
 
   <main id="sites">
     <section class="card" data-site="bilibili">
-      <div class="card-head">
-        <div class="title"><strong>B站</strong><span class="dot" data-role="dot"></span><span class="state" data-role="state">未检测</span></div>
+      <div class="site-row">
+        <button class="site-icon bili" data-role="login" title="打开 B站 登录页">B</button>
+        <div class="info">
+          <button class="name" data-role="login" title="打开 B站 登录页">B站</button>
+          <div class="status"><span class="dot" data-role="dot"></span><span data-role="state">未检测到登录</span></div>
+          <div class="meta" data-role="meta"></div>
+        </div>
         <label class="toggle"><input type="checkbox" data-role="enabled" />记录</label>
+        <button class="copy" data-role="copy" title="复制该站凭据">
+          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="5" y="2" width="8" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3 5v8a1 1 0 0 0 1 1h7" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+          复制
+        </button>
+        <button class="trash" data-role="clear" title="清空该站记录">
+          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M3 4h10M6 4V2.5h4V4M5 4l.6 9h4.8L11 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+        </button>
       </div>
-      <div class="actions">
-        <button data-role="login">网页登录</button>
-        <button data-role="copy" class="primary">复制</button>
-      </div>
-      <ul class="accounts" data-role="accounts"></ul>
+      <div class="diag" data-role="diag"></div>
     </section>
 
     <section class="card" data-site="netease">
-      <div class="card-head">
-        <div class="title"><strong>网易云</strong><span class="dot" data-role="dot"></span><span class="state" data-role="state">未检测</span></div>
+      <div class="site-row">
+        <button class="site-icon netease" data-role="login" title="打开网易云登录页">♪</button>
+        <div class="info">
+          <button class="name" data-role="login" title="打开网易云登录页">网易云</button>
+          <div class="status"><span class="dot" data-role="dot"></span><span data-role="state">未检测到登录</span></div>
+          <div class="meta" data-role="meta"></div>
+        </div>
         <label class="toggle"><input type="checkbox" data-role="enabled" />记录</label>
+        <button class="copy" data-role="copy" title="复制该站凭据">
+          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="5" y="2" width="8" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3 5v8a1 1 0 0 0 1 1h7" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+          复制
+        </button>
+        <button class="trash" data-role="clear" title="清空该站记录">
+          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M3 4h10M6 4V2.5h4V4M5 4l.6 9h4.8L11 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+        </button>
       </div>
-      <div class="actions">
-        <button data-role="login">网页登录</button>
-        <button data-role="copy" class="primary">复制</button>
-      </div>
-      <ul class="accounts" data-role="accounts"></ul>
+      <div class="diag" data-role="diag"></div>
     </section>
 
     <section class="card" data-site="tieba">
-      <div class="card-head">
-        <div class="title"><strong>贴吧</strong><span class="dot" data-role="dot"></span><span class="state" data-role="state">未检测</span></div>
+      <div class="site-row">
+        <button class="site-icon tieba" data-role="login" title="打开贴吧登录页">贴</button>
+        <div class="info">
+          <button class="name" data-role="login" title="打开贴吧登录页">贴吧</button>
+          <div class="status"><span class="dot" data-role="dot"></span><span data-role="state">未检测到登录</span></div>
+          <div class="meta" data-role="meta"></div>
+        </div>
         <label class="toggle"><input type="checkbox" data-role="enabled" />记录</label>
+        <button class="copy" data-role="copy" title="复制该站凭据">
+          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="5" y="2" width="8" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3 5v8a1 1 0 0 0 1 1h7" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+          复制
+        </button>
+        <button class="trash" data-role="clear" title="清空该站记录">
+          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M3 4h10M6 4V2.5h4V4M5 4l.6 9h4.8L11 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+        </button>
       </div>
-      <div class="actions">
-        <button data-role="login">网页登录</button>
-        <button data-role="copy" class="primary">复制</button>
-      </div>
-      <ul class="accounts" data-role="accounts"></ul>
+      <div class="diag" data-role="diag"></div>
     </section>
   </main>
 
-  <section class="playlist">
-    <label for="playlist">网易云歌单 ID（可选，用于听歌打卡）</label>
+  <div class="divider"></div>
+
+  <label class="playlist" for="playlist">
+    <span>网易云歌单 ID（可选，用于听歌打卡）</span>
     <input id="playlist" inputmode="numeric" placeholder="例如 3011604420" />
-  </section>
+  </label>
 
-  <footer>
+  <div class="footer">
     <button id="copy-all" class="primary">复制全部</button>
-    <button id="refresh">刷新</button>
+    <button id="refresh">重新获取</button>
     <button id="clear" class="danger">清空记录</button>
-  </footer>
+  </div>
 
-  <p class="status" id="status"></p>
-  <p class="hint">Cookie 只保留在本机；点「复制全部」后发给 AI 即可自动配置。</p>
+  <p class="toast" id="status"></p>
+  <p class="hint"><span class="info-icon">i</span>Cookie 只保留在本机；点「复制全部」后发给 AI 即可自动配置。</p>
 
   <script src="popup.js"></script>
 </body>
