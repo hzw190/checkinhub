@@ -80,9 +80,6 @@ header h1 { font-size: 15.5px; font-weight: 700; margin: 0; letter-spacing: -0.2
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--border); flex: none; }
 .dot.on { background: var(--ok); }
 
-.meta { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.meta:empty { display: none; }
-
 .toggle { display: flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--muted); flex: none; }
 .toggle input { margin: 0; }
 
@@ -116,9 +113,6 @@ header h1 { font-size: 15.5px; font-weight: 700; margin: 0; letter-spacing: -0.2
   justify-content: center;
 }
 .trash:hover { background: color-mix(in srgb, var(--danger) 10%, transparent); }
-
-.diag { font-size: 11px; color: var(--muted); margin-top: 6px; line-height: 1.45; word-break: break-all; }
-.diag:empty { display: none; }
 
 .divider { height: 1px; background: var(--border); margin: 12px 0; }
 

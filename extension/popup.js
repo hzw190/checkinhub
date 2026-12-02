@@ -36,7 +36,6 @@ const DEFAULTS = {
 };
 
 let state = DEFAULTS;
-let diagnostics = {};
 
 async function loadState() {
   const stored = await chrome.storage.local.get(STORAGE_KEY);
@@ -49,12 +48,6 @@ async function loadState() {
 
 async function saveState() {
   await chrome.storage.local.set({ [STORAGE_KEY]: state });
-}
-
-function formatTime(ts) {
-  const date = new Date(ts);
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 function setStatus(text, isError = false) {
@@ -79,11 +72,7 @@ function copyText(text) {
 
 async function refreshFromCookies() {
   try {
-    const response = await chrome.runtime.sendMessage({ type: "capture-all" });
-    diagnostics = {};
-    for (const [siteKey, value] of Object.entries(response?.result || {})) {
-      if (value && value.missing) diagnostics[siteKey] = value;
-    }
+    await chrome.runtime.sendMessage({ type: "capture-all" });
     await loadState();
     render();
   } catch (error) {
@@ -99,27 +88,11 @@ function render() {
     card.querySelector('[data-role="enabled"]').checked = Boolean(state.settings[siteKey]);
 
     const accounts = state.accounts[siteKey] || [];
-    const latest = accounts[0];
     const dot = card.querySelector('[data-role="dot"]');
     const stateText = card.querySelector('[data-role="state"]');
-    const meta = card.querySelector('[data-role="meta"]');
-    const diag = card.querySelector('[data-role="diag"]');
 
     dot.classList.toggle("on", accounts.length > 0);
-    if (accounts.length) {
-      stateText.textContent = `已记录 ${accounts.length} 个`;
-      meta.textContent = `${latest.id} · ${formatTime(latest.ts)}` + (accounts.length > 1 ? ` · 共 ${accounts.length} 个` : "");
-      diag.textContent = "";
-    } else {
-      stateText.textContent = "未检测到登录";
-      meta.textContent = "";
-      const info = diagnostics[siteKey];
-      if (info && info.missing) {
-        diag.textContent = `缺少 ${info.missing.join(" / ")}`;
-      } else {
-        diag.textContent = "";
-      }
-    }
+    stateText.textContent = accounts.length ? `已记录 ${accounts.length} 个` : "未检测到登录";
   }
 
   document.getElementById("playlist").value = state.settings.playlistId || "";
@@ -150,9 +123,7 @@ function bindEvents() {
       state.settings[siteKey] = event.target.checked;
       await saveState();
       if (event.target.checked) {
-        const response = await chrome.runtime.sendMessage({ type: "capture", site: siteKey });
-        if (response?.record?.missing) diagnostics[siteKey] = response.record;
-        else delete diagnostics[siteKey];
+        await chrome.runtime.sendMessage({ type: "capture", site: siteKey });
         await loadState();
         render();
       }
