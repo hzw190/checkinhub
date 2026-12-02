@@ -26,77 +26,79 @@
 * { box-sizing: border-box; }
 
 body {
-  width: 380px;
+  width: 356px;
   margin: 0;
-  padding: 12px;
-  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  padding: 10px;
+  font: 12.5px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
   background: var(--bg);
   color: var(--fg);
 }
 
-header h1 { font-size: 15px; margin: 0 0 2px; }
-.sub { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
+header h1 { font-size: 14px; margin: 0 0 8px; }
 
 .card {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 7px;
   background: var(--card);
-  padding: 10px;
-  margin-bottom: 8px;
+  padding: 8px;
+  margin-bottom: 6px;
 }
 
 .card-head { display: flex; align-items: center; justify-content: space-between; }
-.title { display: flex; align-items: center; gap: 6px; }
-.state { color: var(--muted); font-size: 12px; }
-.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border); }
+.title { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.title strong { font-size: 12.5px; }
+.state { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--border); flex: none; }
 .dot.on { background: var(--ok); }
 
-.toggle { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
+.toggle { display: flex; align-items: center; gap: 3px; color: var(--muted); font-size: 11px; flex: none; }
 
-.actions { display: flex; gap: 6px; margin-top: 8px; }
+.actions { display: flex; gap: 6px; margin-top: 6px; }
 
 button {
   border: 1px solid var(--border);
   background: var(--bg);
   color: var(--fg);
-  border-radius: 6px;
-  padding: 4px 8px;
-  font-size: 12px;
+  border-radius: 5px;
+  padding: 3px 8px;
+  font-size: 11.5px;
   cursor: pointer;
 }
 button:hover { border-color: var(--primary); }
 button.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
 button.danger { color: var(--danger); }
 button:disabled { opacity: 0.5; cursor: default; }
+.actions button { flex: 1; }
 
-.accounts { list-style: none; margin: 8px 0 0; padding: 0; }
+.accounts { list-style: none; margin: 6px 0 0; padding: 0; }
 .accounts li {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 4px 0;
+  padding: 3px 0;
   border-top: 1px dashed var(--border);
-  font-size: 12px;
+  font-size: 11px;
 }
-.accounts .meta { color: var(--muted); }
-.accounts .ops { display: flex; gap: 4px; }
-.accounts button { padding: 2px 6px; font-size: 11px; }
+.accounts .meta { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.accounts .ops { display: flex; gap: 4px; flex: none; }
+.accounts button { padding: 1px 6px; font-size: 10.5px; }
 
-.playlist { margin-top: 10px; }
-.playlist label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+.playlist { margin-top: 8px; }
+.playlist label { display: block; color: var(--muted); font-size: 11px; margin-bottom: 3px; }
 .playlist input {
   width: 100%;
-  padding: 6px 8px;
+  padding: 5px 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 5px;
   background: var(--bg);
   color: var(--fg);
+  font-size: 12px;
 }
 
-footer { display: flex; gap: 6px; margin-top: 10px; }
+footer { display: flex; gap: 6px; margin-top: 8px; }
 footer button { flex: 1; }
 
-.status { min-height: 18px; margin: 8px 0 0; color: var(--ok); font-size: 12px; }
+.status { min-height: 16px; margin: 6px 0 0; color: var(--ok); font-size: 11px; }
 .status.error { color: var(--danger); }
-.hint { color: var(--muted); font-size: 11px; margin: 6px 0 0; }
+.hint { color: var(--muted); font-size: 10.5px; margin: 4px 0 0; line-height: 1.45; }

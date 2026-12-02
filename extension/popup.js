@@ -7,7 +7,6 @@ const SITES = {
   bilibili: {
     label: "B站",
     login: "https://passport.bilibili.com/login",
-    home: "https://www.bilibili.com",
     format(data) {
       return `SESSDATA=${data.SESSDATA}; bili_jct=${data.bili_jct}`;
     },
@@ -16,7 +15,6 @@ const SITES = {
   netease: {
     label: "网易云",
     login: "https://music.163.com/#/login",
-    home: "https://music.163.com",
     format(data, playlist) {
       return playlist ? `${data.cookie}|${playlist}` : data.cookie;
     },
@@ -25,7 +23,6 @@ const SITES = {
   tieba: {
     label: "贴吧",
     login: "https://passport.baidu.com/v2/?login&tpl=tb",
-    home: "https://tieba.baidu.com",
     format(data) {
       return data.BDUSS;
     },
@@ -198,10 +195,6 @@ function bindEvents() {
 
     card.querySelector('[data-role="login"]').addEventListener("click", () => {
       chrome.tabs.create({ url: site.login });
-    });
-
-    card.querySelector('[data-role="home"]').addEventListener("click", () => {
-      chrome.tabs.create({ url: site.home });
     });
 
     card.querySelector('[data-role="copy"]').addEventListener("click", async () => {
