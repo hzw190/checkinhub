@@ -29,10 +29,18 @@ def run(logger=print, dry_run: bool = False, query_only: bool = False) -> Result
             "账号%d：任务完成 %s/%s，等级 %s"
             % (index, summary.get("done", 0), summary.get("total", 0), summary.get("level", "?"))
         )
+        groups = summary.get("credit_groups") or []
+        for group in groups:
+            if group.get("total") == "0":
+                continue
+            result.detail(
+                "账号%d：%s 剩 %s/总 %s"
+                % (index, group.get("name", "积分"), group.get("remain", "?"), group.get("total", "?"))
+            )
         credits = summary.get("credits")
         if credits not in (None, "?"):
             result.detail(
-                "账号%d：当前积分 %s，连签 %s 天"
+                "账号%d：积分合计 %s，连签 %s 天"
                 % (index, credits, summary.get("streak", "?"))
             )
         sign_credit = summary.get("sign_credit")

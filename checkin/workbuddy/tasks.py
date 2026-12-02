@@ -25,22 +25,44 @@ from .client import (
 # ---------- 查询 ----------
 
 
-def query_credits(api: Api) -> tuple[str, bool | None]:
+def _as_int(value) -> str:
+    """把 859.52000188 这类数值取整成 860；无法解析时原样返回。"""
+    try:
+        return str(int(round(float(value))))
+    except (TypeError, ValueError):
+        return str(value)
+
+
+def query_credits(api: Api) -> dict:
+    """查询积分。优先用 CreditGroups（带官方分类名），兼容只有 Packages 的旧响应。"""
     payload = api.post_json("/billing/meter/get-user-resource-summary", json={}, timeout=20)
     data = payload.get("data") or {}
-    packages = data.get("Packages") or []
-    parts = []
-    for package in packages:
-        parts.append(
-            "余%s/总%s(已用%s %s)"
-            % (
-                str(package.get("CycleRemainCapacity", "?")).rstrip("0").rstrip("."),
-                package.get("CycleTotalCapacity", "?"),
-                str(package.get("CycleUsedCapacity", "?")).rstrip("0").rstrip("."),
-                package.get("CapacityUnit", "credits"),
-            )
+    groups: list[dict] = []
+    for group in data.get("CreditGroups") or []:
+        groups.append(
+            {
+                "name": str(group.get("Name") or group.get("Kind") or "积分"),
+                "remain": _as_int(group.get("CycleRemainCapacity", 0)),
+                "total": _as_int(group.get("CycleTotalCapacity", 0)),
+            }
         )
-    return ("; ".join(parts) if parts else "无套餐数据"), data.get("IsPaidUser")
+    if not groups:
+        for package in data.get("Packages") or []:
+            groups.append(
+                {
+                    "name": str(package.get("CapacityUnit") or "积分"),
+                    "remain": _as_int(package.get("CycleRemainCapacity", 0)),
+                    "total": _as_int(package.get("CycleTotalCapacity", 0)),
+                }
+            )
+    visible = [group for group in groups if group["total"] != "0"] or groups
+    text = "；".join("%s %s/%s" % (g["name"], g["remain"], g["total"]) for g in visible) or "无套餐数据"
+    return {
+        "text": text,
+        "paid": data.get("IsPaidUser"),
+        "groups": groups,
+        "total": _as_int(data.get("TotalCredits", 0)),
+    }
 
 
 def query_usage(api: Api) -> str:
@@ -923,12 +945,15 @@ def run_account(index: int, token: str, query_only: bool = False) -> dict:
     log("")
     log("👤 账号%d  %s" % (index, api.nick))
 
-    credits, paid = query_credits(api)
+    credit_info = query_credits(api)
     usage = query_usage(api)
     profile = (api.get_json("/v2/activity/growth/profile").get("data") or {})
     energy = (api.get_json("/v2/activity/growth/energy").get("data") or {}).get("balance")
     streak = ((api.get_json("/v2/activity/growth/streak").get("data") or {}).get("streak") or {})
-    log("💰 积分: %s%s" % (credits, " [付费]" if paid else ""))
+    log(
+        "💰 积分: 合计%s（%s）%s"
+        % (credit_info["total"], credit_info["text"], " [付费]" if credit_info["paid"] else "")
+    )
     log("📊 用量: %s" % usage)
     try:
         cells = (api.get_json("/v2/activity/growth/heatmap", timeout=20).get("data") or {}).get("cells") or []
@@ -944,7 +969,8 @@ def run_account(index: int, token: str, query_only: bool = False) -> dict:
             "level": profile.get("level", "?"),
             "energy": energy,
             "streak": streak.get("days", "?"),
-            "credits": credits,
+            "credits": credit_info["total"],
+            "credit_groups": credit_info["groups"],
         }
     )
     if query_only:

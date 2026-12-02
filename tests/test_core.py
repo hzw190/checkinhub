@@ -15,6 +15,7 @@ from checkin import bilibili, tieba  # noqa: E402
 from checkin.common import Result, split_accounts  # noqa: E402
 from checkin.push import BEIJING, build_summary  # noqa: E402
 from checkin.workbuddy.auth import parse_env_tokens  # noqa: E402
+from checkin.workbuddy.tasks import _as_int  # noqa: E402
 
 
 class TiebaSignatureTest(unittest.TestCase):
@@ -96,6 +97,14 @@ class SummaryTest(unittest.TestCase):
         self.assertNotIn("成功 1，失败 0", body)
         for emoji in ("✅", "⚠️", "❌", "🎉"):
             self.assertNotIn(emoji, body)
+
+
+class CreditFormatTest(unittest.TestCase):
+    def test_round_to_integer(self):
+        self.assertEqual(_as_int("859.52000188"), "860")
+        self.assertEqual(_as_int("1500"), "1500")
+        self.assertEqual(_as_int(0), "0")
+        self.assertEqual(_as_int("?"), "?")
 
 
 class WbiTest(unittest.TestCase):

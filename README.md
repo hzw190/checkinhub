@@ -26,9 +26,8 @@
 > 1. 仓库准备：确认这是一个私有仓库；如果还没有，教我在 GitHub 新建仓库并推送代码。
 > 2. 获取凭据：四类凭据分别是 WorkBuddy 的 `手机号:AT:RT`、贴吧 BDUSS、B站 SESSDATA 和 bili_jct、网易云 MUSIC_U 和 __csrf。优先引导我用 `tools/extension` 浏览器扩展获取，扩展装不上再用手动方式。
 > 3. 配置 Secrets：在 GitHub 仓库的 Settings → Secrets and variables → Actions 里，按 README 的表格逐个添加 `WORKBUDDY_REFRESH_TOKEN`、`TIEBA_BDUSS`、`BILIBILI_ACCOUNTS`、`NETEASE_ACCOUNTS`；如果我要微信推送，再加 `SERVERCHAN_SENDKEY`。
-> 4. 可选：帮我建一个私有状态仓库，创建只有 Contents 读写权限的 fine-grained PAT，配置 `STATE_REPO` 和 `STATE_REPO_TOKEN`，用来保存 WorkBuddy 轮换后的 Token。
-> 5. 首次运行：到 Actions → Daily Check-in → Run workflow，平台选 all；运行结束后帮我读日志，告诉我每个平台的结果和失败原因。
-> 6. 最后确认定时任务已启用（每天北京时间 06:30 和 12:30），以及每日汇总会在当天最后一次运行后推送。
+> 4. 首次运行：到 Actions → Daily Check-in → Run workflow，平台选 all；运行结束后帮我读日志，告诉我每个平台的结果和失败原因。
+> 5. 最后确认定时任务已启用（每天北京时间 06:30 和 12:30），以及每日汇总会在当天最后一次运行后推送。
 >
 > 注意：我贴给你的凭据只用于填入 Secrets，不要写进代码、日志或提交记录。遇到 README 没写清楚的地方先问我，不要自己猜。
 
@@ -104,16 +103,18 @@ python tools/workbuddy-token/get_workbuddy_token.py
 
 | 名称 | 作用 | 不填会怎样 |
 | --- | --- | --- |
-| `STATE_REPO` | 私有状态仓库，保存 WorkBuddy 轮换后的 Token | 每次运行后 Token 不保存，下次要重新填 |
+| `STATE_REPO` | 仅公开仓库需要：独立的私有状态仓库，保存 WorkBuddy 轮换后的 Token | 私有仓库会直接写回本仓库；公开仓库则不保存 |
 | `STATE_REPO_TOKEN` | 对 `STATE_REPO` 有 Contents 读写权限的 fine-grained PAT | 同上 |
 | `NETEASE_API_BASE` | 自己的网易云 API 实例地址 | 工作流会临时启动一个，跑完销毁 |
 | `SERVERCHAN_SENDKEY` | Server酱 SendKey，用于微信推送每日汇总 | 不推送 |
 
-想保存 WorkBuddy 轮换后的 Token：
+WorkBuddy 每次运行都会换一个新的 refresh token：
 
-1. 新建一个 **Private** 仓库，比如 `checkinhub-state`。
-2. 创建一个 fine-grained PAT，只授权这个仓库，权限选 **Contents: Read and write**。
-3. 在本仓库添加 `STATE_REPO`（填 `用户名/仓库名`）和 `STATE_REPO_TOKEN`（填 PAT）。
+- **私有仓库**：不用做任何额外配置。工作流会自动把新 Token 提交回本仓库的 `state/workbuddy_tokens.json`。
+- **公开仓库**：不要把 Token 提交到公开仓库。这时才需要额外建一个 **Private** 状态仓库：
+  1. 新建一个 Private 仓库，比如 `checkinhub-state`。
+  2. 创建一个 fine-grained PAT，只授权这个仓库，权限选 **Contents: Read and write**。
+  3. 在本仓库添加 `STATE_REPO`（填 `用户名/仓库名`）和 `STATE_REPO_TOKEN`（填 PAT）。
 
 B站每天最多投 5 枚币，账号到 6 级后自动停止。想调整的话，在 `.github/workflows/daily.yml` 的 `env` 里加一行 `BILIBILI_COIN_MAX: "10"`（设 `0` 关闭）。
 
@@ -145,7 +146,9 @@ B站每天最多投 5 枚币，账号到 6 级后自动停止。想调整的话�
 ### WorkBuddy
 
 - 账号1：任务完成 12/14，等级 5
-- 账号1：当前积分 1280，连签 7 天
+- 账号1：套餐基础积分 剩 500/总 500
+- 账号1：平台奖励积分 剩 851/总 3372
+- 账号1：积分合计 1351，连签 7 天
 - 账号1：今日签到 +20 积分
 
 ### 百度贴吧
@@ -228,7 +231,7 @@ tools/                      获取凭据的工具
   extension/                浏览器扩展：登录后自动记录 Cookie
   workbuddy-token/          WorkBuddy Token 提取脚本（Python / PowerShell）
   README.md                 扩展与脚本的完整教程
-state/                      本地运行时生成，已 gitignore
+state/                      本地运行或私有仓库工作流生成的 Token 状态（公开仓库不提交）
 tests/                      单元测试
 ```
 
@@ -237,4 +240,5 @@ tests/                      单元测试
 - Cookies 和 Token 只存在两个地方：你浏览器的本地存储，和 GitHub 仓库的 Secrets。
 - 工作流日志不会打印任何凭证。
 - Server酱推送只包含统计和提醒，不包含任何 Cookie 或 Token。
+- WorkBuddy 轮换后的 Token：私有仓库会提交到 `state/`；公开仓库请用独立的状态仓库，不要把 Token 提交到公开仓库。
 - 建议使用私有仓库；如果公开，至少确保 Secrets 里没有可被读取的内容（Secrets 本身不会暴露）。

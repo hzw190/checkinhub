@@ -19,7 +19,8 @@ on:
     - cron: "30 4 * * *"
 
 permissions:
-  contents: read
+  # 私有仓库需要写回 WorkBuddy 轮换后的 Token
+  contents: write
 
 concurrency:
   group: daily-checkin
@@ -54,11 +55,18 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
 
-      - name: Restore WorkBuddy token state
-        if: env.STATE_REPO != '' && env.STATE_REPO_TOKEN != ''
+      - name: Prepare WorkBuddy token state
         run: |
-          git clone --quiet --depth 1 \
-            "https://x-access-token:${STATE_REPO_TOKEN}@github.com/${STATE_REPO}.git" .state
+          if [ -n "$STATE_REPO" ] && [ -n "$STATE_REPO_TOKEN" ]; then
+            git clone --quiet --depth 1 \
+              "https://x-access-token:${STATE_REPO_TOKEN}@github.com/${STATE_REPO}.git" .state
+            echo "STATE_KIND=repo" >> "$GITHUB_ENV"
+            echo "CHECKIN_STATE_DIR=${{ github.workspace }}/.state" >> "$GITHUB_ENV"
+          else
+            mkdir -p state
+            echo "STATE_KIND=inrepo" >> "$GITHUB_ENV"
+            echo "CHECKIN_STATE_DIR=${{ github.workspace }}/state" >> "$GITHUB_ENV"
+          fi
 
       - name: Start ephemeral api-enhanced
         if: env.NETEASE_ACCOUNTS != '' && env.NETEASE_API_BASE == '' && (env.PLATFORM == 'all' || env.PLATFORM == 'netease')
@@ -78,26 +86,42 @@ jobs:
           exit 1
 
       - name: Run check-in
-        env:
-          CHECKIN_STATE_DIR: ${{ github.workspace }}/.state
         run: python -m checkin "$PLATFORM"
 
       - name: Persist WorkBuddy token state
         if: always()
+        env:
+          REPO_PRIVATE: ${{ github.event.repository.private }}
         run: |
           rm -f api-enhanced.log
-          if [ ! -d .state/.git ]; then
-            echo "没有配置私有状态仓库，跳过 Token 持久化"
+          if [ "$STATE_KIND" = "repo" ]; then
+            if [ ! -d .state/.git ] || [ ! -s .state/workbuddy_tokens.json ]; then
+              echo "没有需要保存的 Token 状态"
+              exit 0
+            fi
+            cd .state
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add -f workbuddy_tokens.json
+            if git diff --cached --quiet; then
+              echo "Token 状态未变化"
+            else
+              git commit -m "chore: rotate workbuddy token [skip ci]"
+              git push --quiet
+            fi
             exit 0
           fi
-          if [ ! -s .state/workbuddy_tokens.json ]; then
+          if [ "$REPO_PRIVATE" != "true" ]; then
+            echo "仓库是公开的，跳过 Token 持久化（公开仓库请配置 STATE_REPO）"
+            exit 0
+          fi
+          if [ ! -s state/workbuddy_tokens.json ]; then
             echo "没有需要保存的 Token 状态"
             exit 0
           fi
-          cd .state
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -f workbuddy_tokens.json
+          git add -f state/workbuddy_tokens.json
           if git diff --cached --quiet; then
             echo "Token 状态未变化"
           else
