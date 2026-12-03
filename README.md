@@ -13,23 +13,25 @@
 
 如果你在找这些方案，这个项目应该对得上：贴吧自动签到、B站每日任务与粉丝牌点亮、网易云听歌打卡、WorkBuddy 积分任务，以及「跑在 GitHub Actions 上、不用服务器的多平台签到脚本」。
 
-## 写在前面：可以让 AI 帮你配置
+## 写在前面：让 AI 全托管配置
 
-不想自己一步步点，可以把仓库交给 AI（ZCode、Claude Code、Codex 等都可以），让它读完 README 和 `tools/README.md`，带你完成 GitHub Actions 的全部配置。
+这个项目可以从头到尾交给 AI 完成：建仓库、上传 Secrets、触发并跑通工作流、确认定时任务。你只需要提供账号凭据，并在最后确认结果。
 
-复制下面这段发给它：
+把下面这段复制给支持终端操作的 AI（ZCode、Claude Code、Codex、Cursor 等）：
 
-> 我正在配置 CheckinHub 每日签到，请你作为助手帮我完成 GitHub Actions 的全部配置。
+> 帮我部署 CheckinHub 每日签到，仓库地址：https://github.com/hzw190/checkinhub
 >
-> 先阅读仓库根目录的 README.md 和 tools/README.md，然后按顺序带我操作，每一步都告诉我具体点哪里：
+> 请你全托管完成，不要只给我操作步骤；每一步直接执行，执行前用一句话说明你在做什么：
 >
-> 1. 仓库准备：确认这是一个私有仓库；如果还没有，教我在 GitHub 新建仓库并推送代码。
-> 2. 获取凭据：四类凭据分别是 WorkBuddy 的 `手机号:AT:RT`、贴吧 BDUSS、B站 SESSDATA 和 bili_jct、网易云 MUSIC_U 和 __csrf。优先引导我用 `tools/extension` 浏览器扩展获取，扩展装不上再用手动方式。
-> 3. 配置 Secrets：在 GitHub 仓库的 Settings → Secrets and variables → Actions 里，按 README 的表格逐个添加 `WORKBUDDY_REFRESH_TOKEN`、`TIEBA_BDUSS`、`BILIBILI_ACCOUNTS`、`NETEASE_ACCOUNTS`；如果我要微信推送，再加 `SERVERCHAN_SENDKEY`。
-> 4. 首次运行：到 Actions → Daily Check-in → Run workflow，平台选 all；运行结束后帮我读日志，告诉我每个平台的结果和失败原因。
-> 5. 最后确认定时任务已启用（每天北京时间 06:30 和 12:30），以及每日汇总会在当天最后一次运行后推送。
+> 1. 准备环境：检查本机是否安装并登录了 `gh`（GitHub CLI）。没有就帮我安装，再用 `gh auth login` 登录（需要 repo 和 workflow 权限）。
+> 2. 准备仓库：把这个仓库 Fork 或克隆到我自己的账号下，优先用私有仓库；如果我已经有同名仓库，直接用它，不要重复创建。
+> 3. 获取凭据：阅读仓库里的 README.md 和 tools/README.md，按教程帮我拿到四类凭据：WorkBuddy 的 `手机号:AT:RT`、贴吧 BDUSS、B站 SESSDATA 和 bili_jct、网易云 MUSIC_U 和 __csrf。优先用 `tools/extension` 浏览器扩展，装不上再用手动方式。
+> 4. 上传 Secrets：用 `gh secret set` 直接写入我的仓库，名称严格使用 `WORKBUDDY_REFRESH_TOKEN`、`TIEBA_BDUSS`、`BILIBILI_ACCOUNTS`、`NETEASE_ACCOUNTS`；如果我提供 Server酱 SendKey，再加 `SERVERCHAN_SENDKEY`。我暂时不用的平台不要填，留空会自动跳过。
+> 5. 跑通工作流：确认 GitHub 已识别 `.github/workflows/daily.yml`，用 `gh workflow run daily.yml -f platform=all` 触发，轮询到结束，把每个平台的结果读给我；有失败就查日志、修复后重跑，直到全部通过。
+> 6. 确认定时任务：检查工作流已启用，并确认北京时间每天 06:30、12:30 会各运行一次；12:30 那次会推送微信汇总。
+> 7. 交付清单：最后给我一份清单，包含仓库地址、已写入的 Secret 名称（不要显示值）、最近一次运行结果、下次运行时间。
 >
-> 注意：我贴给你的凭据只用于填入 Secrets，不要写进代码、日志或提交记录。遇到 README 没写清楚的地方先问我，不要自己猜。
+> 安全要求：我的 Cookie 和 Token 只用于 `gh secret set`，不要打印、不要写进任何文件、不要提交到仓库。遇到 README 没写清楚的地方先问我，不要自己猜。
 
 ## 每天做什么
 
@@ -41,6 +43,8 @@
 | 网易云音乐 | 黑胶乐签、云贝签到与领奖、听歌打卡、免费听 | `NETEASE_ACCOUNTS` |
 
 ## 三步开始
+
+> 不想手动操作？把上面的提示词发给 AI，它会替你完成下面全部三步。
 
 ### 第 1 步：准备仓库
 
