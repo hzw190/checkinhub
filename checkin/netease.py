@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""网易云每日任务：黑胶乐签、云贝签到+领奖、听歌打卡、免费听。
+"""网易云每日任务：黑胶乐签、会员任务奖励、云贝签到+广告任务、听歌打卡、免费听。
 
 加解密由外部 api-enhanced 实例完成，本模块只做 HTTP 调度。
 """
@@ -15,6 +15,11 @@ from .common import ConfigError, Result, env, make_session, split_accounts
 SCROBBLE_LIMIT = 30
 FREE_LISTEN_TARGET = int(env("NETEASE_FREE_LISTEN_MINUTES", "1440") or 1440)
 FREE_LISTEN_ROUNDS = max(0, min(60, (FREE_LISTEN_TARGET + 29) // 30))
+# 云贝广告任务：官方 H5 只传 yunbeiAmount 即可领取，单日上限 10 次 × 150 云贝。
+YUNBEI_AD_MAX = max(0, min(10, int(env("NETEASE_YUNBEI_AD_MAX", "10") or 10)))
+YUNBEI_AD_INTERVAL = 0.8
+# 会员任务奖励一键领取；没有会员或没有可领项时接口会返回非 0，按软失败处理。
+VIP_REWARD_ENABLED = (env("NETEASE_VIP_REWARD", "1") or "1").strip().lower() not in ("0", "false", "off", "no")
 
 
 class NeteaseAccount:
@@ -28,7 +33,7 @@ class NeteaseAccount:
         self.failed = 0
         self.notes: list[str] = []
 
-    def call(self, method: str, path: str, *, query_cookie: bool = False, label: str = "", **kwargs) -> dict:
+    def call(self, method: str, path: str, *, query_cookie: bool = False, label: str = "", soft: bool = False, **kwargs) -> dict:
         url = self.base + path
         if query_cookie:
             params = dict(kwargs.pop("params", {}) or {})
@@ -43,11 +48,20 @@ class NeteaseAccount:
             response.raise_for_status()
             payload = response.json()
         except Exception as exc:
-            self.failed += 1
+            if not soft:
+                self.failed += 1
             print("  [账号%d] %s 请求失败：%s" % (self.index, label or path, exc), flush=True)
             return {}
-        code = payload.get("code") if isinstance(payload, dict) else None
-        if code in (200, 0, None) and not payload.get("error"):
+        if isinstance(payload, dict):
+            code = payload.get("code")
+            has_error = bool(payload.get("error"))
+        else:
+            # 部分接口成功时直接返回 true / 字符串，没有 code 字段。
+            code = None
+            has_error = False
+        if soft:
+            pass
+        elif code in (200, 0, None) and not has_error:
             self.ok += 1
         else:
             self.failed += 1
@@ -65,16 +79,66 @@ class NeteaseAccount:
         payload = self.call("POST", "/vip/sign", label="黑胶乐签")
         self.notes.append("黑胶乐签：%s" % summarize(payload))
 
+    def vip_reward(self) -> None:
+        """一键领取会员成长值/等级任务奖励；没有可领项时静默跳过。"""
+        if not VIP_REWARD_ENABLED:
+            return
+        payload = self.call("POST", "/vip/growthpoint/getall", label="会员任务奖励", soft=True)
+        if payload is True or (isinstance(payload, dict) and payload.get("code") in (200, 0)):
+            self.notes.append("会员任务奖励：已领取")
+        else:
+            self.notes.append("会员任务奖励：%s" % summarize(payload))
+
     def yunbei_sign(self) -> None:
         sign = self.call("POST", "/yunbei/sign", query_cookie=True, label="云贝签到")
-        claim = self.call(
-            "POST",
-            "/yunbei/task/finish/v1",
-            label="云贝任务领奖",
-            json={"yunbeiAmount": 150},
-        )
         self.notes.append("云贝签到：%s" % summarize(sign))
-        self.notes.append("云贝任务领奖：%s" % summarize(claim))
+        self.yunbei_ad_tasks()
+
+    def yunbei_ad_tasks(self) -> None:
+        """云贝广告任务：单日最多 YUNBEI_AD_MAX 次，每次约 150 云贝。
+
+        官方 H5 只传 yunbeiAmount 即可领取；先查今日已完成次数，再补领剩余次数。
+        超限时接口返回 code=400，直接停止，不记为失败。
+        """
+        if YUNBEI_AD_MAX <= 0:
+            return
+        status = self.call("GET", "/yunbei/task/list/v1", query_cookie=True, label="云贝任务状态", soft=True)
+        data = status.get("data") if isinstance(status, dict) else None
+        if not isinstance(data, dict):
+            data = status if isinstance(status, dict) else {}
+        times = data.get("times")
+        times = int(times) if isinstance(times, (int, float)) else 0
+        amount = data.get("singleAmount")
+        amount = int(amount) if isinstance(amount, (int, float)) and amount > 0 else 150
+        remaining = max(0, YUNBEI_AD_MAX - times)
+        if remaining <= 0:
+            print("  [账号%d] 云贝任务今日已达上限（%d 次），跳过" % (self.index, times), flush=True)
+            self.notes.append("云贝任务：今日已达上限")
+            return
+        gained = 0
+        for i in range(remaining):
+            payload = self.call(
+                "POST",
+                "/yunbei/task/finish/v1",
+                label="云贝任务领取",
+                soft=True,
+                json={"yunbeiAmount": amount},
+            )
+            if not payload:
+                break
+            if isinstance(payload, dict):
+                code = payload.get("code")
+                if code == 400:
+                    print("  [账号%d] 云贝任务已达单日上限" % self.index, flush=True)
+                    break
+                if code not in (0, 200, None) or payload.get("error"):
+                    break
+            gained += 1
+            if i + 1 < remaining:
+                time.sleep(YUNBEI_AD_INTERVAL)
+        if gained:
+            print("  [账号%d] 云贝任务领取 %d 次（+%d 云贝）" % (self.index, gained, gained * amount), flush=True)
+            self.notes.append("云贝任务：领取 %d 次（+%d 云贝）" % (gained, gained * amount))
 
     def scrobble(self) -> None:
         if not self.playlist_id:
@@ -141,6 +205,7 @@ class NeteaseAccount:
         if not isinstance(payload, dict) or not (payload.get("account") or payload.get("profile")):
             return False
         self.vip_sign()
+        self.vip_reward()
         self.yunbei_sign()
         self.scrobble()
         self.free_listen()

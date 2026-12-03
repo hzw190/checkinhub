@@ -43,8 +43,8 @@
 | --- | --- | --- |
 | WorkBuddy | 每日签到、成长任务、互动玩法、统一领奖、Token 自动续期 | `WORKBUDDY_REFRESH_TOKEN` |
 | 百度贴吧 | 关注的所有贴吧签到，失败的自动重试一轮 | `TIEBA_BDUSS` |
-| B站 | 大会员签到、经验、权益，粉丝牌点亮，银瓜子换币，观看与投币 | `BILIBILI_ACCOUNTS` |
-| 网易云音乐 | 黑胶乐签、云贝签到与领奖、听歌打卡、免费听 | `NETEASE_ACCOUNTS` |
+| B站 | 大会员签到、经验、权益，粉丝牌点亮，银瓜子换币，观看、投币与分享 | `BILIBILI_ACCOUNTS` |
+| 网易云音乐 | 黑胶乐签、会员任务奖励、云贝签到与广告任务（每日最多 1500 云贝）、听歌打卡、免费听 | `NETEASE_ACCOUNTS` |
 
 ## 三步开始
 
@@ -138,6 +138,9 @@ python tools/workbuddy-token/get_workbuddy_token.py
 | `STATE_REPO` | 仅公开仓库需要：独立的私有状态仓库，保存 WorkBuddy 轮换后的 Token | 私有仓库会直接写回本仓库；公开仓库则不保存 |
 | `STATE_REPO_TOKEN` | 对 `STATE_REPO` 有 Contents 读写权限的 fine-grained PAT | 同上 |
 | `NETEASE_API_BASE` | 自己的网易云 API 实例地址 | 工作流会临时启动一个，跑完销毁 |
+| `NETEASE_YUNBEI_AD_MAX` | 云贝广告任务每日领取次数上限（0–10） | 默认 10 次 |
+| `NETEASE_VIP_REWARD` | 设 `0` 关闭会员任务奖励一键领取（默认开启） | 默认开启 |
+| `BILIBILI_SHARE` | 设 `0` 关闭视频分享（默认开启；命中 -403 风控会自动跳过） | 默认开启 |
 | `SERVERCHAN_SENDKEY` | Server酱 SendKey（**免费**，每天 5 条额度），用于微信推送每日汇总和失效提醒 | 收不到推送，Cookie/Token 失效时无法及时知道 |
 
 WorkBuddy 每次运行都会换一个新的 refresh token：
@@ -149,6 +152,8 @@ WorkBuddy 每次运行都会换一个新的 refresh token：
   3. 在本仓库添加 `STATE_REPO`（填 `用户名/仓库名`）和 `STATE_REPO_TOKEN`（填 PAT）。
 
 B站每天最多投 5 枚币，账号到 6 级后自动停止。想调整的话，在 `.github/workflows/daily.yml` 的 `env` 里加一行 `BILIBILI_COIN_MAX: "10"`（设 `0` 关闭）。
+
+B站的分享视频默认开启，但 `share/add` 对非浏览器调用普遍返回 `-403`（账号级风控）。脚本按 BiliBiliToolPro 的做法只尝试一次，命中 -403 就跳过当日分享，不影响其他任务；不想发这个请求就加一行 `BILIBILI_SHARE: "0"`。
 
 ## 每日微信推送（免费，强烈建议配置）
 
@@ -249,6 +254,7 @@ python -m unittest discover -s tests
 | 贴吧提示「BDUSS 失效或获取 tbs 失败」 | 重新复制 BDUSS，注意不要带多余空格或引号 |
 | B站提示「Cookie 无效或未登录」 | `SESSDATA` 过期了，重新登录后更新 Secret |
 | B站粉丝牌全部点亮失败 | 直播间没开播属正常；也可能是风控，隔天会自动重试 |
+| B站分享提示风控拒绝 | 正常：该接口对非浏览器调用普遍 -403，脚本只尝试一次并跳过；可设 `BILIBILI_SHARE: "0"` 关闭 |
 | 网易云请求失败 | 看日志里有没有 `api-enhanced ready`；如果填了 `NETEASE_API_BASE`，检查那个实例是否可达 |
 | WorkBuddy 续期失败 | RT 失效了，重新运行 Token 脚本并更新 Secret |
 | 扩展一直显示「未检测到登录」 | 确认登录的是同一个浏览器配置文件；到扩展详情里允许该站点的网站访问权限 |

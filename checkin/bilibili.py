@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Bilibili 每日任务：大会员签到/经验/权益、粉丝牌点亮、银瓜子换币、主站观看心跳。"""
+"""Bilibili 每日任务：大会员签到/经验/权益、粉丝牌点亮、银瓜子换币、主站观看心跳、分享。"""
 
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ HEARTBEAT = "https://api.bilibili.com/x/report/web/heartbeat"
 COIN_STATUS = "https://api.bilibili.com/x/web-interface/archive/coins"
 COIN_ADD = "https://api.bilibili.com/x/web-interface/coin/add"
 COIN_EXP = "https://api.bilibili.com/x/web-interface/coin/today/exp"
+SHARE = "https://api.bilibili.com/x/web-interface/share/add"
 
 WBI_MIXIN = [
     46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35,
@@ -42,6 +43,9 @@ MAX_LIGHT = int(env("BILIBILI_MAX_LIGHT", "40") or 40)
 # 每日投币上限（枚）；到 6 级后不再投币
 COIN_MAX = max(0, int(env("BILIBILI_COIN_MAX", "5") or 5))
 COIN_STOP_LEVEL = 6
+# 分享视频：该接口对非浏览器调用普遍返回 -403（账号级风控），只尝试一次、不重试；
+# 收益是日常任务的经验，设 BILIBILI_SHARE=0 可关闭。
+SHARE_ENABLED = (env("BILIBILI_SHARE", "1") or "1").strip().lower() not in ("0", "false", "off", "no")
 
 
 def wbi_query(params: dict, img_key: str, sub_key: str) -> str:
@@ -276,6 +280,42 @@ class BiliAccount:
         print("  [账号%d] 主站观看心跳=%s" % (self.index, describe(beat)), flush=True)
         self.notes.append("观看视频：%s" % describe(beat))
 
+    def share_video(self) -> None:
+        """分享首页第一个推荐视频。
+
+        与 BiliBiliToolPro 的策略一致：只请求一次；遇到 -403（账号级风控）记一条
+        提示并跳过当日分享，不重试、不抛错。其他错误按普通失败记录。
+        """
+        if not SHARE_ENABLED:
+            return
+        items = self.recommendations()
+        if not items:
+            print("  [账号%d] 无推荐视频，跳过分享" % self.index, flush=True)
+            self.notes.append("分享：暂无推荐视频")
+            return
+        item = items[0]
+        aid = item.get("id")
+        title = str(item.get("title") or "").strip()
+        if not aid or self.dry_run:
+            return
+        data = self.api(
+            "POST",
+            SHARE,
+            data={"aid": aid, "csrf": self.jct},
+            referer="https://www.bilibili.com/video/av%s" % aid,
+            retry=0,
+        )
+        code = data.get("code")
+        if code == 0:
+            print("  [账号%d] 分享成功：%s" % (self.index, title or aid), flush=True)
+            self.notes.append("分享视频：成功")
+        elif code == -403:
+            print("  [账号%d] 分享被风控拒绝（-403），跳过当日分享" % self.index, flush=True)
+            self.notes.append("分享视频：风控拒绝，已跳过")
+        else:
+            print("  [账号%d] 分享失败：%s" % (self.index, describe(data)), flush=True)
+            self.notes.append("分享视频：%s" % describe(data))
+
     def coin_videos(self) -> None:
         """首页推荐视频投币，每天最多 COIN_MAX 枚；账号 6 级后停止。"""
         if COIN_MAX <= 0:
@@ -350,6 +390,7 @@ class BiliAccount:
         self.medal_light()
         self.silver_to_coin()
         self.watch_video()
+        self.share_video()
         self.coin_videos()
         return 0
 
