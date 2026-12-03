@@ -82,6 +82,8 @@
 
 ### 方式一：浏览器扩展（推荐）
 
+![CheckinHub 扩展界面：三个站点卡片，带登录、复制、清空按钮](docs/extension-popup.png)
+
 1. 打开 `edge://extensions`（Chrome 为 `chrome://extensions`），开启「开发者模式」。
 2. 点「加载已解压的扩展程序」，选择本仓库的 `tools/extension/` 文件夹。
 3. 点扩展图标，点某站的「登录」，在打开的官网里完成登录。
