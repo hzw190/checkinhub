@@ -1487,13 +1487,15 @@ def _save_state(update: dict) -> None:
         pass
 
 
-def _row_detail(remark: str, res: dict) -> str:
+def _row_details(remark: str, res: dict) -> list[str]:
+    """把一个账号的结果拆成逐项明细，推送和 Actions 日志都能看到每一项。"""
     keys = ("余额", "签到", "夺宝", "任务", "兑换", "资产", "答题", "免单抽", "Cookie")
-    parts = [f"{key} {res[key]}" for key in keys if res.get(key)]
-    text = "｜".join(parts) or "无结果"
-    if len(text) > 180:
-        text = text[:177] + "…"
-    return f"账号 {remark}：{text}"
+    lines = [
+        f"账号 {remark}：{key} {res[key]}"
+        for key in keys
+        if res.get(key)
+    ]
+    return lines or [f"账号 {remark}：无结果"]
 
 
 def run(logger=print, dry_run: bool = False) -> Result:
@@ -1556,10 +1558,11 @@ def run(logger=print, dry_run: bool = False) -> Result:
         else:
             ok_count += 1
             result.ok += 1
-        detail = _row_detail(remark, res)
-        details.append(detail)
-        result.detail(detail)
-        logger("  " + detail)
+        detail_lines = _row_details(remark, res)
+        details.extend(detail_lines)
+        for line in detail_lines:
+            result.detail(line)
+            logger("  " + line)
 
         if "405" in str(res) or "受限" in str(res):
             result.warn("账号%d（%s）：出现行为受限，建议换设备或降低频率" % (index, remark))

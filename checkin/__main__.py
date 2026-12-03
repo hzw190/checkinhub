@@ -115,6 +115,8 @@ def main(argv: list[str] | None = None) -> int:
             print("  %-10s 跳过" % result.platform, flush=True)
             continue
         print("  %-10s 成功 %d / 失败 %d" % (result.platform, result.ok, result.failed), flush=True)
+        for line in result.details:
+            print("    - %s" % line, flush=True)
         if result.ran and result.ok == 0 and result.failed > 0:
             exit_code = 1
 
