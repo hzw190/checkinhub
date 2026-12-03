@@ -17,7 +17,7 @@
 
 这个项目可以从头到尾交给 AI 完成：建仓库、上传 Secrets、触发并跑通工作流、确认定时任务。你只需要提供账号凭据，并在最后确认结果。
 
-把下面这段复制给支持终端操作的 AI（ZCode、Claude Code、Codex、Cursor 等）：
+把下面这段复制给支持终端操作的 AI（ZCode、Claude Code、Codex、Cursor、豆包、WorkBuddy 等）：
 
 > 帮我部署 CheckinHub 每日签到，仓库地址：https://github.com/hzw190/checkinhub
 >
