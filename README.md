@@ -30,7 +30,7 @@
 >    - WorkBuddy 脚本：帮我准备好运行环境，或直接运行 `tools/workbuddy-token/get_workbuddy_token.py`（Windows 也可以用 `Get-WorkBuddyToken.ps1`），并告诉我需要先在哪个客户端登录；
 >    - 最终需要四类凭据：WorkBuddy 的 `手机号:AT:RT`、贴吧 BDUSS、B站 SESSDATA 和 bili_jct、网易云 MUSIC_U 和 __csrf；
 >    - 我把结果贴给你，你只负责校验格式并写入 Secrets。
-> 4. 上传 Secrets：用 `gh secret set` 直接写入我的仓库，名称严格使用 `WORKBUDDY_REFRESH_TOKEN`、`TIEBA_BDUSS`、`BILIBILI_ACCOUNTS`、`NETEASE_ACCOUNTS`；如果我提供 Server酱 SendKey，再加 `SERVERCHAN_SENDKEY`。我暂时不用的平台不要填，留空会自动跳过。
+> 4. 上传 Secrets：用 `gh secret set` 直接写入我的仓库，名称严格使用 `WORKBUDDY_REFRESH_TOKEN`、`TIEBA_BDUSS`、`BILIBILI_ACCOUNTS`、`NETEASE_ACCOUNTS`；同时建议配置**免费的** Server酱（我会提供 SendKey），写入 `SERVERCHAN_SENDKEY`，用于接收 Cookie/Token 失效提醒。我暂时不用的平台不要填，留空会自动跳过。
 > 5. 跑通工作流：确认 GitHub 已识别 `.github/workflows/daily.yml`，用 `gh workflow run daily.yml -f platform=all` 触发，轮询到结束，把每个平台的结果读给我；有失败就查日志、修复后重跑，直到全部通过。
 > 6. 确认定时任务：检查工作流已启用，并确认北京时间每天 06:23、12:37 会各运行一次；06:23 只跑 WorkBuddy，12:37 跑全部并推送微信汇总。
 > 7. 交付清单：最后给我一份清单，包含仓库地址、已写入的 Secret 名称（不要显示值）、最近一次运行结果、下次运行时间。
@@ -68,6 +68,8 @@
 | `NETEASE_ACCOUNTS` | 一行 Cookie（含 `MUSIC_U`、`__csrf`） | 扩展复制，或手动拼接 |
 
 具体怎么取，见下面的「获取凭据」，完整教程在 **[tools/README.md](tools/README.md)**。
+
+> **建议顺手配置免费的 Server酱**（见下文「每日微信推送」）：Cookie 或 Token 失效时会直接推到微信，能第一时间重新登录并更新 Secret，不用等任务连续失败几天后才发现。
 
 ### 第 3 步：跑一次
 
@@ -136,7 +138,7 @@ python tools/workbuddy-token/get_workbuddy_token.py
 | `STATE_REPO` | 仅公开仓库需要：独立的私有状态仓库，保存 WorkBuddy 轮换后的 Token | 私有仓库会直接写回本仓库；公开仓库则不保存 |
 | `STATE_REPO_TOKEN` | 对 `STATE_REPO` 有 Contents 读写权限的 fine-grained PAT | 同上 |
 | `NETEASE_API_BASE` | 自己的网易云 API 实例地址 | 工作流会临时启动一个，跑完销毁 |
-| `SERVERCHAN_SENDKEY` | Server酱 SendKey，用于微信推送每日汇总 | 不推送 |
+| `SERVERCHAN_SENDKEY` | Server酱 SendKey（**免费**，每天 5 条额度），用于微信推送每日汇总和失效提醒 | 收不到推送，Cookie/Token 失效时无法及时知道 |
 
 WorkBuddy 每次运行都会换一个新的 refresh token：
 
@@ -148,9 +150,17 @@ WorkBuddy 每次运行都会换一个新的 refresh token：
 
 B站每天最多投 5 枚币，账号到 6 级后自动停止。想调整的话，在 `.github/workflows/daily.yml` 的 `env` 里加一行 `BILIBILI_COIN_MAX: "10"`（设 `0` 关闭）。
 
-## 每日微信推送（可选，Server酱）
+## 每日微信推送（免费，强烈建议配置）
 
-每天最后一次运行（北京时间 12:37）结束后，会把当天各平台的具体收益（签到积分、投币经验、听歌打卡等）和 Token/Cookie 失效提醒一起发到微信。需要处理的问题排在最前面，标题也会标注「需处理」。
+**Server酱免费版就够用，不需要付费。** 免费额度是每天 5 条，本项目默认每天只发 1 条（北京时间 12:37 的汇总），只有手动运行才会额外发送。
+
+推荐配置的核心理由：Cookie 和 Token 会过期，而且是**静默过期**——不配推送的话，经常要等某天打开 Actions 才发现已经连续失败好几天。配置后：
+
+- 哪个平台、第几个账号失效，会直接推到微信，可以马上重新登录并更新 Secret；
+- 需要处理的问题排在最前面，标题带「需处理」，不用翻日志；
+- 当天各平台的具体收益也会一起汇总，顺便确认任务真的执行了。
+
+每天最后一次运行（北京时间 12:37）结束后，会把当天各平台的具体收益（签到积分、投币经验、听歌打卡等）和 Token/Cookie 失效提醒一起发到微信。
 
 ### 开启方法
 
@@ -158,7 +168,7 @@ B站每天最多投 5 枚币，账号到 6 级后自动停止。想调整的话�
 2. 复制页面上的 **SendKey**。
 3. 到仓库 `Settings → Secrets and variables → Actions`，新建 `SERVERCHAN_SENDKEY`，粘贴 SendKey。
 
-手动运行一次工作流也会推送，方便测试。不配置就不推送，其他功能不受影响。
+手动运行一次工作流也会推送，方便测试。不配置也能正常签到，只是收不到失效提醒。
 
 ### 推送内容示例
 
