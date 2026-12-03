@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""新增任务的单元测试：B站分享、网易云云贝任务与响应格式兼容。"""
+"""B站分享、听歌打卡与网易云响应格式兼容的单元测试。"""
 
 import io
 import unittest
@@ -49,63 +49,6 @@ class BilibiliShareTest(unittest.TestCase):
         with mock.patch.object(bilibili, "SHARE_ENABLED", True):
             account.share_video()
         self.assertIn("分享视频：成功（+5 经验）", account.notes)
-
-
-class NeteaseYunbeiTaskTest(unittest.TestCase):
-    def _account(self):
-        account = netease.NeteaseAccount.__new__(netease.NeteaseAccount)
-        account.index = 1
-        account.notes = []
-        return account
-
-    def test_claims_remaining_slots(self):
-        account = self._account()
-        calls = []
-
-        def fake_call(method, path, **kwargs):
-            calls.append(path)
-            if path.endswith("/list/v1"):
-                return {"data": {"times": 8, "singleAmount": 150}}
-            return True
-
-        account.call = fake_call
-        with mock.patch.object(netease, "YUNBEI_AD_MAX", 10), mock.patch.object(netease.time, "sleep"):
-            account.yunbei_ad_tasks()
-
-        self.assertEqual(sum(1 for path in calls if path.endswith("/finish/v1")), 2)
-        self.assertIn("云贝广告任务：提交 2 次分配申请（待解锁，未到账）", account.notes)
-
-    def test_stops_on_limit_code(self):
-        account = self._account()
-        calls = []
-
-        def fake_call(method, path, **kwargs):
-            calls.append(path)
-            if path.endswith("/list/v1"):
-                return {"data": {"times": 0, "singleAmount": 150}}
-            return {"code": 400, "message": "单日完成任务数已达上限"}
-
-        account.call = fake_call
-        with mock.patch.object(netease, "YUNBEI_AD_MAX", 10), mock.patch.object(netease.time, "sleep"):
-            account.yunbei_ad_tasks()
-
-        self.assertEqual(sum(1 for path in calls if path.endswith("/finish/v1")), 1)
-        self.assertFalse(any("领取" in note for note in account.notes))
-
-    def test_skips_when_already_at_limit(self):
-        account = self._account()
-        calls = []
-
-        def fake_call(method, path, **kwargs):
-            calls.append(path)
-            return {"data": {"times": 10, "singleAmount": 150}}
-
-        account.call = fake_call
-        with mock.patch.object(netease, "YUNBEI_AD_MAX", 10):
-            account.yunbei_ad_tasks()
-
-        self.assertEqual(sum(1 for path in calls if path.endswith("/finish/v1")), 0)
-        self.assertIn("云贝广告任务：今日已达上限（10/10，未提交）", account.notes)
 
 
 class _FakeResponse:

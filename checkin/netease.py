@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""网易云每日任务：黑胶乐签、会员任务奖励、云贝签到+广告任务、听歌打卡、免费听。
+"""网易云每日任务：黑胶乐签、会员任务奖励、云贝签到、听歌打卡、免费听。
 
 加解密由外部 api-enhanced 实例完成，本模块只做 HTTP 调度。
 """
 
 from __future__ import annotations
 
-import json
 import time
 
 from .common import ConfigError, Result, env, make_session, split_accounts
@@ -15,11 +14,6 @@ from .common import ConfigError, Result, env, make_session, split_accounts
 SCROBBLE_LIMIT = 30
 FREE_LISTEN_TARGET = int(env("NETEASE_FREE_LISTEN_MINUTES", "1440") or 1440)
 FREE_LISTEN_ROUNDS = max(0, min(60, (FREE_LISTEN_TARGET + 29) // 30))
-# 云贝广告任务：distribution/create 只是"申请云贝分配"，返回 true 不代表到账；
-# 奖励会以"待解锁"形式留在 App 里，需要在客户端看视频/听歌解锁。
-# 默认关闭，确认账号能正常解锁后再把 NETEASE_YUNBEI_AD_MAX 设为 1-10。
-YUNBEI_AD_MAX = max(0, min(10, int(env("NETEASE_YUNBEI_AD_MAX", "0") or 0)))
-YUNBEI_AD_INTERVAL = 0.8
 FREE_LISTEN_GAIN_MINUTES = 30
 # 会员任务奖励一键领取；没有会员或没有可领项时接口会返回非 0，按软失败处理。
 VIP_REWARD_ENABLED = (env("NETEASE_VIP_REWARD", "1") or "1").strip().lower() not in ("0", "false", "off", "no")
@@ -98,54 +92,6 @@ class NeteaseAccount:
     def yunbei_sign(self) -> None:
         sign = self.call("POST", "/yunbei/sign", query_cookie=True, label="云贝签到")
         self.notes.append("云贝签到：%s" % summarize(sign))
-        self.yunbei_ad_tasks()
-
-    def yunbei_ad_tasks(self) -> None:
-        """云贝广告任务：提交"云贝分配"申请（默认关闭）。
-
-        `POST /api/ad/power/yunbei/distribution/create` 成功只返回 true，表示
-        申请已受理；奖励以"待解锁"形式留在 App 的云贝中心，需要在客户端看视频/
-        听歌解锁后才真正到账。因此这里不宣称"+N 云贝"。
-        """
-        if YUNBEI_AD_MAX <= 0:
-            return
-        status = self.call("GET", "/yunbei/task/list/v1", query_cookie=True, label="云贝任务状态", soft=True)
-        data = status.get("data") if isinstance(status, dict) else None
-        if not isinstance(data, dict):
-            data = status if isinstance(status, dict) else {}
-        times = data.get("times")
-        times = int(times) if isinstance(times, (int, float)) else 0
-        amount = data.get("singleAmount")
-        amount = int(amount) if isinstance(amount, (int, float)) and amount > 0 else 150
-        remaining = max(0, YUNBEI_AD_MAX - times)
-        if remaining <= 0:
-            print("  [账号%d] 云贝广告任务今日已达上限（%d/%d），跳过" % (self.index, times, YUNBEI_AD_MAX), flush=True)
-            self.notes.append("云贝广告任务：今日已达上限（%d/%d，未提交）" % (times, YUNBEI_AD_MAX))
-            return
-        gained = 0
-        for i in range(remaining):
-            payload = self.call(
-                "POST",
-                "/yunbei/task/finish/v1",
-                label="云贝任务领取",
-                soft=True,
-                json={"yunbeiAmount": amount},
-            )
-            if not payload:
-                break
-            if isinstance(payload, dict):
-                code = payload.get("code")
-                if code == 400:
-                    print("  [账号%d] 云贝任务已达单日上限" % self.index, flush=True)
-                    break
-                if code not in (0, 200, None) or payload.get("error"):
-                    break
-            gained += 1
-            if i + 1 < remaining:
-                time.sleep(YUNBEI_AD_INTERVAL)
-        if gained:
-            print("  [账号%d] 云贝广告任务：提交 %d 次分配申请（待解锁）" % (self.index, gained), flush=True)
-            self.notes.append("云贝广告任务：提交 %d 次分配申请（待解锁，未到账）" % gained)
 
     def scrobble(self) -> None:
         if not self.playlist_id:
