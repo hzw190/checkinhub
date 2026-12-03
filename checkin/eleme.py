@@ -1487,15 +1487,34 @@ def _save_state(update: dict) -> None:
         pass
 
 
-def _row_details(remark: str, res: dict) -> list[str]:
+def _format_detail(value: str) -> str:
+    """把 `✅ 今日已签` 这类带表情的状态改成 `成功（今日已签）`，与其它平台一致。"""
+    text = str(value or "").strip()
+    marks = (("✅", "成功"), ("➖", "跳过"), ("❌", "失败"), ("⛔", "中止"))
+    for mark, label in marks:
+        if text.startswith(mark):
+            detail = text[len(mark):].strip()
+            if not detail:
+                return label
+            if mark == "➖" and detail.startswith("可兑"):
+                return detail  # 兑换项不是跳过，而是「可兑但未开启自动兑」
+            if detail == "已跳过":
+                return label
+            if "（" in detail:
+                return "%s：%s" % (label, detail)
+            return "%s（%s）" % (label, detail)
+    return re.sub(r"[✅➖❌⛔⚠️⚠💰🎁🎰🎟👁👆🚫]", "", text).strip()
+
+
+def _row_details(index: int, res: dict) -> list[str]:
     """把一个账号的结果拆成逐项明细，推送和 Actions 日志都能看到每一项。"""
     keys = ("余额", "签到", "夺宝", "任务", "兑换", "资产", "答题", "免单抽", "Cookie")
     lines = [
-        f"账号 {remark}：{key} {res[key]}"
+        "账号%d：%s：%s" % (index, key, _format_detail(res[key]))
         for key in keys
         if res.get(key)
     ]
-    return lines or [f"账号 {remark}：无结果"]
+    return lines or ["账号%d：无结果" % index]
 
 
 def run(logger=print, dry_run: bool = False) -> Result:
@@ -1558,7 +1577,7 @@ def run(logger=print, dry_run: bool = False) -> Result:
         else:
             ok_count += 1
             result.ok += 1
-        detail_lines = _row_details(remark, res)
+        detail_lines = _row_details(index, res)
         details.extend(detail_lines)
         for line in detail_lines:
             result.detail(line)
