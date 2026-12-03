@@ -147,6 +147,75 @@ class NeteaseScrobbleTest(unittest.TestCase):
         self.assertEqual(account.failed, 1)
 
 
+class NeteaseIndieTest(unittest.TestCase):
+    def _account(self):
+        account = netease.NeteaseAccount.__new__(netease.NeteaseAccount)
+        account.index = 1
+        account.notes = []
+        account.failed = 0
+        account.cookie = "MUSIC_U=u; __csrf=c"
+        return account
+
+    def test_disabled_does_nothing(self):
+        account = self._account()
+        calls = []
+        account.call = lambda *a, **k: calls.append(a) or {}
+        with mock.patch.object(netease, "INDIE_LISTEN_ENABLED", False):
+            account.indie_listen()
+        self.assertEqual(calls, [])
+
+    def test_runs_configured_times(self):
+        account = self._account()
+        calls = []
+
+        def fake_call(method, path, **kwargs):
+            calls.append(path)
+            if path.endswith("/recommend/song"):
+                return {"data": [{"songId": 1}, {"songId": 2}, {"songId": 3}]}
+            if path.endswith("/song/detail"):
+                return {"songs": [{"al": {"id": 99}}]}
+            return True
+
+        account.call = fake_call
+        listened = []
+        account._eapi_listen = lambda sid, aid: listened.append((sid, aid)) or True
+        with mock.patch.object(netease, "INDIE_LISTEN_ENABLED", True), \
+             mock.patch.object(netease, "INDIE_LISTEN_TIMES", 2), \
+             mock.patch.object(netease, "INDIE_LISTEN_INTERVAL", 0), \
+             mock.patch.object(netease.time, "sleep"):
+            account.indie_listen()
+
+        self.assertEqual(len(listened), 2)
+        self.assertIn("小众听歌：完成 2 次（+300 云贝）", account.notes)
+
+    def test_stops_on_daily_limit(self):
+        account = self._account()
+
+        def fake_call(method, path, **kwargs):
+            if path.endswith("/recommend/song"):
+                return {"data": [{"songId": 1}]}
+            if path.endswith("/song/detail"):
+                return {"songs": [{"al": {"id": 99}}]}
+            return {"code": 400}
+
+        account.call = fake_call
+        account._eapi_listen = lambda *a: self.fail("达到上限后不应再上报")
+        with mock.patch.object(netease, "INDIE_LISTEN_ENABLED", True), \
+             mock.patch.object(netease, "INDIE_LISTEN_TIMES", 1), \
+             mock.patch.object(netease.time, "sleep"):
+            account.indie_listen()
+
+        self.assertIn("小众听歌：今日已达上限", account.notes)
+
+
+class EapiEncryptTest(unittest.TestCase):
+    def test_encrypt_shape(self):
+        out = netease._eapi_encrypt("/api/vipmall/interest/trialsong/listen", {"a": 1})
+        self.assertIsInstance(out, str)
+        self.assertEqual(len(out) % 32, 0)
+        self.assertNotEqual(out, netease._eapi_encrypt("/api/x", {"a": 1}))
+
+
 class _BoomSession:
     def request(self, *args, **kwargs):
         raise RuntimeError(

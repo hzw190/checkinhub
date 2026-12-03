@@ -24,9 +24,9 @@
 > 请你全托管完成，不要只给我操作步骤；每一步直接执行，执行前用一句话说明你在做什么：
 >
 > 1. 准备环境：检查本机是否安装并登录了 `gh`（GitHub CLI）。没有就帮我安装，再用 `gh auth login` 登录（需要 repo 和 workflow 权限）。
-> 2. 准备仓库：把这个仓库 Fork 或克隆到我自己的账号下，优先用私有仓库；如果我已经有同名仓库，直接用它，不要重复创建。
+> 2. 准备仓库：把这个仓库 Fork 或克隆到我自己的账号下；如果我已经有同名仓库，直接用它，不要重复创建。如果打算开启小众听歌任务，主仓库保持 **Public**（Actions 免费），另建一个 **Private** 状态仓库；否则优先用私有仓库。
 > 3. 获取凭据：阅读仓库里的 README.md 和 tools/README.md，**帮我安装好浏览器扩展和 WorkBuddy Token 脚本**；安装完成后，告诉我具体怎么用：
->    - 浏览器扩展：把它加载到我的 Edge / Chrome，告诉我点哪里登录、登录后怎么复制三个站点的凭据；
+>    - 浏览器扩展：把它加载到我的 Edge / Chrome，告诉我点哪里登录、登录后怎么复制对应站点的凭据；
 >    - WorkBuddy 脚本：帮我准备好运行环境，或直接运行 `tools/workbuddy-token/get_workbuddy_token.py`（Windows 也可以用 `Get-WorkBuddyToken.ps1`），并告诉我需要先在哪个客户端登录；
 >    - 最终需要四类凭据：WorkBuddy 的 `手机号:AT:RT`、贴吧 BDUSS、B站 SESSDATA 和 bili_jct、网易云 MUSIC_U 和 __csrf；
 >    - 我把结果贴给你，你只负责校验格式并写入 Secrets。
@@ -34,6 +34,11 @@
 > 5. 跑通工作流：确认 GitHub 已识别 `.github/workflows/daily.yml`，用 `gh workflow run daily.yml -f platform=all` 触发，轮询到结束，把每个平台的结果读给我；有失败就查日志、修复后重跑，直到全部通过。
 > 6. 确认定时任务：检查工作流已启用，并确认北京时间每天 06:23、12:37 会各运行一次；06:23 只跑 WorkBuddy，12:37 跑全部并推送微信汇总。
 > 7. 交付清单：最后给我一份清单，包含仓库地址、已写入的 Secret 名称（不要显示值）、最近一次运行结果、下次运行时间。
+> 8. **主动询问是否开启小众听歌任务**（默认关闭）：请先问我，并说明：
+>    - 收益：每首约 150 云贝，单日最多 10 次（约 1500 云贝/账号）
+>    - 代价：每首 30 秒 + 约 180 秒冷却；5 次约 18 分钟、10 次约 35 分钟/账号，存在风控风险，会明显拉长 Actions 运行时间
+>    - 前提：主仓库保持 **Public**（Actions 免费）；WorkBuddy Token 状态必须放独立的 **Private** 仓库（`STATE_REPO` + `STATE_REPO_TOKEN`），不要把凭据写进公开仓库
+>    - 只有我明确同意后，才在仓库 Variables 里设置 `NETEASE_INDIE_LISTEN=1`，并告诉我可选 `NETEASE_INDIE_LISTEN_TIMES`、`NETEASE_INDIE_LISTEN_INTERVAL`
 >
 > 安全要求：我的 Cookie 和 Token 只用于 `gh secret set`，不要打印、不要写进任何文件、不要提交到仓库。遇到 README 没写清楚的地方先问我，不要自己猜。
 
@@ -44,7 +49,7 @@
 | **WorkBuddy** | 每日签到（积分 + 连签）；接受全部云端任务；团队 3 人、Buddy 应用、主题、资料库、画布自动化、专家任务 5 个、专家体验、模板 5 个、GLM5.2、黑猫；徽章、抽奖、盲盒、Buddy 信息与旅行（出发 / 领礼）；积分兑换、补偿礼包、首个 Buddy、补签；统一领取所有已完成任务的奖励；Token 自动续期（间隔 10 天或剩余不足 7 天时） |
 | **百度贴吧** | 用 BDUSS 换 tbs，拉取全部关注贴吧，逐吧签到；失败的 15 秒后刷新 tbs 再重试一轮 |
 | **B站** | 大会员签到、领经验包、领取未领权益、漫画大会员礼包；粉丝牌点亮（只点亮正在直播房间的未点亮勋章）；银瓜子兑换硬币；主站观看心跳上报；分享第一个推荐视频（默认开启，-403 风控则跳过）；首页推荐视频投币（默认最多 5 枚，6 级后停止，按每日 50 经验封顶） |
-| **网易云音乐** | 黑胶乐签；会员任务奖励一键领取；云贝签到；听歌打卡（歌单前 30 首逐首上报，需配歌单 ID）；免费听（默认目标 24 小时，最多 60 轮） |
+| **网易云音乐** | 黑胶乐签；会员任务奖励一键领取；云贝签到；听歌打卡（歌单前 30 首逐首上报，需配歌单 ID）；免费听（默认目标 24 小时，最多 60 轮）；小众听歌（默认关闭，每账号 5–10 次 × 150 云贝） |
 
 > 没填对应 Secret 的平台会自动跳过；各任务的开关和上限见下方「可选配置」。
 
@@ -86,7 +91,7 @@
 
 ### 方式一：浏览器扩展（推荐）
 
-![CheckinHub 扩展界面：三个站点卡片，带登录、复制、清空按钮](docs/extension-popup.png)
+![CheckinHub 扩展界面：四个站点卡片，带登录、复制、清空按钮](docs/extension-popup.png)
 
 1. 打开 `edge://extensions`（Chrome 为 `chrome://extensions`），开启「开发者模式」。
 2. 点「加载已解压的扩展程序」，选择本仓库的 `tools/extension/` 文件夹。
@@ -94,6 +99,8 @@
 4. 卡片显示「已记录 1 个」后，点「复制」或「复制全部」。
 
 安装步骤、复制格式、排查方法都在 **[tools/README.md](tools/README.md)**。
+
+> 扩展还带一个「淘宝闪购」卡片：点「登录」会打开 `h5.ele.me`，复制的是 `ELM_COOKIE`，用于本机 `local-tasks` 的幸运星任务，不是 CheckinHub 的 Secret。
 
 ### 方式二：手动从开发者工具复制
 
@@ -141,8 +148,13 @@ python tools/workbuddy-token/get_workbuddy_token.py
 | `STATE_REPO_TOKEN` | 对 `STATE_REPO` 有 Contents 读写权限的 fine-grained PAT | 同上 |
 | `NETEASE_API_BASE` | 自己的网易云 API 实例地址 | 工作流会临时启动一个，跑完销毁 |
 | `NETEASE_VIP_REWARD` | 设 `0` 关闭会员任务奖励一键领取（默认开启） | 默认开启 |
+| `NETEASE_INDIE_LISTEN` | 设 `1` 开启「探索小众歌曲」听歌任务（默认关闭） | 关闭 |
+| `NETEASE_INDIE_LISTEN_TIMES` | 每账号每天完成次数（0–10） | 5 次 |
+| `NETEASE_INDIE_LISTEN_INTERVAL` | 两次听歌之间的冷却秒数 | 180 秒 |
 | `BILIBILI_SHARE` | 设 `0` 关闭视频分享（默认开启；命中 -403 风控会自动跳过） | 默认开启 |
 | `SERVERCHAN_SENDKEY` | Server酱 SendKey（**免费**，每天 5 条额度），用于微信推送每日汇总和失效提醒 | 收不到推送，Cookie/Token 失效时无法及时知道 |
+
+> `BILIBILI_SHARE`、`NETEASE_VIP_REWARD` 和小众听歌的三个配置都是仓库 **Variables**（`Settings → Secrets and variables → Actions → Variables`），不是 Secrets。
 
 WorkBuddy 每次运行都会换一个新的 refresh token：
 
@@ -152,9 +164,40 @@ WorkBuddy 每次运行都会换一个新的 refresh token：
   2. 创建一个 fine-grained PAT，只授权这个仓库，权限选 **Contents: Read and write**。
   3. 在本仓库添加 `STATE_REPO`（填 `用户名/仓库名`）和 `STATE_REPO_TOKEN`（填 PAT）。
 
+### 小众听歌任务（默认关闭）
+
+云贝任务中心的「探索小众歌曲」：每首模拟播放 30 秒，约 **150 云贝**，单日最多 10 次（约 1500 云贝/账号）。
+
+**默认关闭**，因为代价明显：
+
+- 每首需要 30 秒播放 + **约 180 秒冷却**；实测 35 秒间隔连续跑 9 首只有 3 首计数，180 秒间隔才正常计数
+- 默认 5 次/账号约 18 分钟，10 次约 35 分钟；两个账号会接近 1 小时
+- 属于风控敏感行为，建议低频使用
+
+**开启方式**：到 `Settings → Secrets and variables → Actions → Variables` 新建：
+
+| Variable | 值 |
+| --- | --- |
+| `NETEASE_INDIE_LISTEN` | `1` |
+| `NETEASE_INDIE_LISTEN_TIMES` | `5`（可设 1–10） |
+| `NETEASE_INDIE_LISTEN_INTERVAL` | `180`（秒） |
+
+**仓库怎么管（重要）**：
+
+- 主仓库保持 **Public**：Public 仓库的 Actions 分钟免费，长任务不会产生账单
+- WorkBuddy Token 状态放**独立的 Private 仓库**（例如 `checkinhub-state`），并配置 `STATE_REPO` + `STATE_REPO_TOKEN`
+- 不要把 Token/状态提交到公开仓库
+
+```text
+hzw190/checkinhub        Public    代码 + Actions（免费分钟）
+hzw190/checkinhub-state  Private   workbuddy_tokens.json（凭据状态）
+```
+
+如果你坚持把主仓库设为 Private：GitHub Free 计划每月 2,000 分钟，这个任务可能消耗 300–1,500+ 分钟/月，开启前先算好额度。10 次/账号 × 两个账号约 70 分钟，建议单独跑 `platform=netease` 或把 `NETEASE_INDIE_LISTEN_TIMES` 降到 5。
+
 B站每天最多投 5 枚币，账号到 6 级后自动停止。想调整的话，在 `.github/workflows/daily.yml` 的 `env` 里加一行 `BILIBILI_COIN_MAX: "10"`（设 `0` 关闭）。
 
-B站的分享视频默认开启，但 `share/add` 对非浏览器调用普遍返回 `-403`（账号级风控）。脚本按 BiliBiliToolPro 的做法只尝试一次，命中 -403 就跳过当日分享，不影响其他任务；不想发这个请求就加一行 `BILIBILI_SHARE: "0"`。
+B站的分享视频默认开启，但 `share/add` 对非浏览器调用普遍返回 `-403`（账号级风控）。脚本按 BiliBiliToolPro 的做法只尝试一次，命中 -403 就跳过当日分享，不影响其他任务；不想发这个请求就在 Variables 里设 `BILIBILI_SHARE=0`。
 
 ## 每日微信推送（免费，强烈建议配置）
 
@@ -229,6 +272,7 @@ SERVERCHAN_SENDKEY=你的SendKey CHECKIN_PUSH=1 python -m checkin all
 - 每天两次：北京时间 **06:23**（UTC 22:23）只跑 WorkBuddy——夜猫子仅在 23:00-08:00 计数，Buddy 旅行需早上出发、中午才有礼物可领；**12:37**（UTC 04:37）跑全部平台并推送每日汇总。贴吧等平台接口幂等，午间单次签到即可，不再重复跑。两次都挪到冷门分钟（:23 / :37）是为了避开整点和常见分钟（0/5/10/30）的 cron 高峰，提高 GitHub 定时触发成功率。
 - 也可以在 Actions 页面手动运行，并选择只跑某一个平台。
 - 网易云用到的加密服务只在运行期间临时启动，跑完即销毁，Cookie 不会离开 GitHub。
+- 开启小众听歌后，12:37 的运行会明显变长（5 次约 18 分钟/账号，10 次约 35 分钟/账号）；工作流超时已设为 90 分钟，该任务默认关闭。
 - 如果仓库 60 天没有任何提交，GitHub 可能暂停定时任务；去 Actions 页面点一次 `Enable` 即可恢复。
 
 ## 本地运行
@@ -260,6 +304,7 @@ python -m unittest discover -s tests
 | B站分享提示风控拒绝 | 正常：该接口对非浏览器调用普遍 -403，脚本只尝试一次并跳过；可设 `BILIBILI_SHARE: "0"` 关闭 |
 | 网易云请求失败 | 看日志里有没有 `api-enhanced ready`；如果填了 `NETEASE_API_BASE`，检查那个实例是否可达 |
 | 听歌打卡部分失败 | 临时 api-enhanced 实例偶发 502；脚本会对每首重试一次，并把失败汇总成一条，不影响其他任务 |
+| 小众听歌只计了部分/没到账 | 服务端有冷却：两次听歌至少间隔约 180 秒；35 秒间隔会大量漏计。把 `NETEASE_INDIE_LISTEN_INTERVAL` 设为 180、次数降到 5 更稳 |
 | WorkBuddy 续期失败 | RT 失效了，重新运行 Token 脚本并更新 Secret |
 | 扩展一直显示「未检测到登录」 | 确认登录的是同一个浏览器配置文件；到扩展详情里允许该站点的网站访问权限 |
 | 没有收到 Server酱推送 | 确认 `SERVERCHAN_SENDKEY` 已填写；推送只在当天最后一次运行（北京 12:37）和手动运行时发送 |

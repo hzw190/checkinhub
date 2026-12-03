@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""网易云每日任务：黑胶乐签、会员任务奖励、云贝签到、听歌打卡、免费听。
+"""网易云每日任务：黑胶乐签、会员任务奖励、云贝签到、听歌打卡、免费听、可选小众听歌。
 
-加解密由外部 api-enhanced 实例完成，本模块只做 HTTP 调度。
+加解密由外部 api-enhanced 实例完成，本模块只做 HTTP 调度；小众听歌的 eapi
+上报在本地用 cryptography 加密，不需要给 api-enhanced 加模块。
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
+import random
 import time
 
 from .common import ConfigError, Result, env, make_session, split_accounts
@@ -17,6 +21,42 @@ FREE_LISTEN_ROUNDS = max(0, min(60, (FREE_LISTEN_TARGET + 29) // 30))
 FREE_LISTEN_GAIN_MINUTES = 30
 # 会员任务奖励一键领取；没有会员或没有可领项时接口会返回非 0，按软失败处理。
 VIP_REWARD_ENABLED = (env("NETEASE_VIP_REWARD", "1") or "1").strip().lower() not in ("0", "false", "off", "no")
+# 小众听歌：默认关闭。每首约 150 云贝，单日最多 10 次；实测 35 秒间隔只计
+# 3/9，180 秒间隔才正常计数，因此默认 5 次、间隔 180 秒。
+INDIE_LISTEN_ENABLED = (env("NETEASE_INDIE_LISTEN", "0") or "0").strip().lower() not in ("0", "false", "off", "no")
+INDIE_LISTEN_TIMES = max(0, min(10, int(env("NETEASE_INDIE_LISTEN_TIMES", "5") or 5)))
+INDIE_LISTEN_INTERVAL = max(0, int(env("NETEASE_INDIE_LISTEN_INTERVAL", "180") or 180))
+INDIE_LISTEN_AMOUNT = 150
+EAPI_HOST = "https://interface3.music.163.com"
+EAPI_KEY = b"e82ckenh8dichen8"
+MOBILE_UA = "NeteaseMusic/9.1.65.2407291735(9016500);Dalvik/2.1.0"
+
+
+def _cookie_value(cookie: str, name: str) -> str:
+    for part in cookie.split(";"):
+        key, _, value = part.strip().partition("=")
+        if key == name:
+            return value
+    return ""
+
+
+def _pkcs7(data: bytes) -> bytes:
+    pad = 16 - len(data) % 16
+    return data + bytes([pad]) * pad
+
+
+def _eapi_encrypt(url: str, payload: dict) -> str:
+    """网易云 eapi：AES-ECB + MD5 摘要，返回 hex params。"""
+    text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    message = "nobody%suse%smd5forencrypt" % (url, text)
+    digest = hashlib.md5(message.encode()).hexdigest()
+    data = "%s-36cd479b6b5-%s-36cd479b6b5-%s" % (url, text, digest)
+    try:
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    except ImportError as exc:  # pragma: no cover - 依赖缺失时给出明确提示
+        raise RuntimeError("小众听歌需要 cryptography，请先安装 requirements.txt") from exc
+    encryptor = Cipher(algorithms.AES(EAPI_KEY), modes.ECB()).encryptor()
+    return (encryptor.update(_pkcs7(data.encode())) + encryptor.finalize()).hex()
 
 
 class NeteaseAccount:
@@ -174,6 +214,139 @@ class NeteaseAccount:
             time.sleep(0.5)
         self.notes.append("免费听：领取 %d 次（+%d 分钟）" % (gained, gained * FREE_LISTEN_GAIN_MINUTES))
 
+    def _device_id(self) -> str:
+        override = env("NETEASE_DEVICE_ID")
+        if override:
+            return override
+        # 固定到账号，保证多次上报使用同一设备身份
+        return hashlib.md5(self.cookie.encode("utf-8")).hexdigest().upper()[:32]
+
+    def _album_id(self, song_id) -> int | None:
+        payload = self.call(
+            "GET",
+            "/song/detail",
+            query_cookie=True,
+            soft=True,
+            label="歌曲详情",
+            params={"ids": str(song_id)},
+        )
+        songs = payload.get("songs") if isinstance(payload, dict) else None
+        if not songs:
+            return None
+        return (songs[0].get("al") or {}).get("id")
+
+    def _eapi_listen(self, song_id, album_id) -> bool:
+        csrf = _cookie_value(self.cookie, "__csrf")
+        music_u = _cookie_value(self.cookie, "MUSIC_U")
+        device = self._device_id()
+        buildver = str(int(time.time()))
+        header = {
+            "osver": "16",
+            "deviceId": device,
+            "os": "android",
+            "appver": "9.1.65",
+            "versioncode": "140",
+            "mobilename": "Pixel",
+            "buildver": buildver,
+            "resolution": "1080x1920",
+            "__csrf": csrf,
+            "channel": "netease",
+            "requestId": "%d_%d" % (int(time.time() * 1000), random.randint(0, 9999)),
+        }
+        payload = {
+            "header": header,
+            "songId": str(song_id),
+            "albumId": str(album_id),
+            "scene": 1,
+        }
+        params = _eapi_encrypt("/api/vipmall/interest/trialsong/listen", payload)
+        cookie = (
+            "MUSIC_U=%s; __csrf=%s; os=android; appver=9.1.65; osver=16; "
+            "deviceId=%s; channel=netease; mobilename=Pixel; resolution=1080x1920; buildver=%s"
+            % (music_u, csrf, device, buildver)
+        )
+        try:
+            response = self.session.post(
+                EAPI_HOST + "/eapi/vipmall/interest/trialsong/listen",
+                data={"params": params},
+                headers={
+                    "Cookie": cookie,
+                    "User-Agent": MOBILE_UA,
+                    "Content-Type": "application/x-www-form-urlencoded",
+                },
+                timeout=30,
+            )
+            result = response.json()
+        except Exception as exc:
+            self.failed += 1
+            print("  [账号%d] 小众听歌上报失败：%s（/trialsong/listen）" % (self.index, type(exc).__name__), flush=True)
+            return False
+        code = result.get("code") if isinstance(result, dict) else None
+        print("  [账号%d] 小众听歌上报 -> code=%s" % (self.index, code), flush=True)
+        if code != 200:
+            self.failed += 1
+            return False
+        return True
+
+    def indie_listen(self) -> None:
+        """探索小众歌曲听歌任务（默认关闭）。
+
+        每首：模拟播放 31 秒 → 申请云贝分配 → 冷却 → eapi 上报。实测 35 秒
+        间隔只计 3/9，180 秒间隔才正常计数，因此默认 5 次、间隔 180 秒。
+        """
+        if not INDIE_LISTEN_ENABLED or INDIE_LISTEN_TIMES <= 0:
+            return
+        payload = self.call(
+            "POST",
+            "/yunbei/task/recommend/song",
+            soft=True,
+            label="小众听歌推荐",
+            json={"offset": 0, "limit": 10},
+        )
+        songs = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(songs, list) or not songs:
+            print("  [账号%d] 小众听歌：获取推荐失败，跳过" % self.index, flush=True)
+            self.notes.append("小众听歌：获取推荐失败")
+            return
+        done = 0
+        for song in songs:
+            if done >= INDIE_LISTEN_TIMES:
+                break
+            song_id = song.get("songId")
+            if not song_id:
+                continue
+            album_id = self._album_id(song_id)
+            if not album_id:
+                continue
+            if done > 0 and INDIE_LISTEN_INTERVAL > 0:
+                print("  [账号%d] 小众听歌：冷却 %ds..." % (self.index, INDIE_LISTEN_INTERVAL), flush=True)
+                time.sleep(INDIE_LISTEN_INTERVAL)
+            print("  [账号%d] 小众听歌：模拟播放 31s..." % self.index, flush=True)
+            time.sleep(31)
+            create = self.call(
+                "POST",
+                "/yunbei/task/finish/v1",
+                soft=True,
+                label="小众听歌凭证",
+                json={"yunbeiAmount": INDIE_LISTEN_AMOUNT},
+            )
+            if isinstance(create, dict) and create.get("code") == 400:
+                print("  [账号%d] 小众听歌：今日已达上限" % self.index, flush=True)
+                self.notes.append("小众听歌：今日已达上限")
+                break
+            if not create:
+                print("  [账号%d] 小众听歌：申请凭证失败，停止" % self.index, flush=True)
+                break
+            time.sleep(2 + random.randint(0, 3))
+            if not self._eapi_listen(song_id, album_id):
+                continue
+            done += 1
+            print("  [账号%d] 小众听歌：完成 %d/%d" % (self.index, done, INDIE_LISTEN_TIMES), flush=True)
+        if done:
+            self.notes.append("小众听歌：完成 %d 次（+%d 云贝）" % (done, done * INDIE_LISTEN_AMOUNT))
+        else:
+            self.notes.append("小众听歌：本次未完成")
+
     def run(self) -> bool:
         """执行全部任务；返回 False 表示 Cookie 已失效。"""
         payload = self.account_info()
@@ -184,6 +357,7 @@ class NeteaseAccount:
         self.yunbei_sign()
         self.scrobble()
         self.free_listen()
+        self.indie_listen()
         return True
 
 
