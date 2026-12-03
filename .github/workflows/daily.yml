@@ -82,19 +82,40 @@ jobs:
             echo "CHECKIN_STATE_DIR=${{ github.workspace }}/state" >> "$GITHUB_ENV"
           fi
 
+      - name: Cache api-enhanced
+        if: env.NETEASE_ACCOUNTS != '' && env.NETEASE_API_BASE == '' && (env.PLATFORM == 'all' || env.PLATFORM == 'netease')
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm/_npx
+          key: npx-netease-api-4.41.1-${{ runner.os }}
+
       - name: Start ephemeral api-enhanced
         if: env.NETEASE_ACCOUNTS != '' && env.NETEASE_API_BASE == '' && (env.PLATFORM == 'all' || env.PLATFORM == 'netease')
         run: |
           set -e
-          npx -y @neteasecloudmusicapienhanced/api@4.41.1 > api-enhanced.log 2>&1 &
-          for i in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:3000/inner/version >/dev/null 2>&1; then
-              echo "api-enhanced ready"
-              echo "NETEASE_API_BASE=http://127.0.0.1:3000" >> "$GITHUB_ENV"
-              exit 0
-            fi
-            sleep 2
-          done
+          start_api() {
+            npx -y @neteasecloudmusicapienhanced/api@4.41.1 > api-enhanced.log 2>&1 &
+            API_PID=$!
+            for i in $(seq 1 60); do
+              if curl -fsS http://127.0.0.1:3000/inner/version >/dev/null 2>&1; then
+                echo "api-enhanced ready"
+                echo "NETEASE_API_BASE=http://127.0.0.1:3000" >> "$GITHUB_ENV"
+                return 0
+              fi
+              sleep 2
+            done
+            return 1
+          }
+          if start_api; then
+            exit 0
+          fi
+          echo "first start failed, restarting once..."
+          kill "$API_PID" 2>/dev/null || true
+          fuser -k 3000/tcp 2>/dev/null || true
+          sleep 2
+          if start_api; then
+            exit 0
+          fi
           echo "api-enhanced failed to start"
           tail -20 api-enhanced.log || true
           exit 1

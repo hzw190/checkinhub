@@ -52,10 +52,15 @@ class BilibiliShareTest(unittest.TestCase):
 
 
 class _FakeResponse:
-    def __init__(self, payload):
+    def __init__(self, payload, status_code=200):
         self._payload = payload
+        self.status_code = status_code
 
     def raise_for_status(self):
+        if self.status_code >= 400:
+            error = RuntimeError("HTTP %s" % self.status_code)
+            error.response = self
+            raise error
         return None
 
     def json(self):
@@ -68,6 +73,16 @@ class _FakeSession:
 
     def request(self, *args, **kwargs):
         return _FakeResponse(self._payload)
+
+
+class _SequenceSession:
+    def __init__(self, responses):
+        self._responses = list(responses)
+        self.calls = 0
+
+    def request(self, *args, **kwargs):
+        self.calls += 1
+        return self._responses.pop(0)
 
 
 class NeteaseCallTest(unittest.TestCase):
@@ -91,6 +106,44 @@ class NeteaseCallTest(unittest.TestCase):
         account = self._account({"code": 400, "message": "单日完成任务数已达上限"})
         account.call("POST", "/yunbei/task/finish/v1", soft=True)
         self.assertEqual((account.ok, account.failed), (0, 0))
+
+
+class NeteaseRetryTest(unittest.TestCase):
+    def _account(self, responses):
+        account = netease.NeteaseAccount.__new__(netease.NeteaseAccount)
+        account.base = "http://127.0.0.1:3000"
+        account.cookie = "MUSIC_U=x"
+        account.index = 1
+        account.ok = 0
+        account.failed = 0
+        account.session = _SequenceSession(responses)
+        return account
+
+    def test_retries_once_on_502(self):
+        account = self._account(
+            [
+                _FakeResponse({"msg": "bad gateway"}, 502),
+                _FakeResponse({"code": 200}),
+            ]
+        )
+        with mock.patch.object(netease.time, "sleep"):
+            payload = account.call("POST", "/x")
+        self.assertEqual(payload, {"code": 200})
+        self.assertEqual(account.session.calls, 2)
+        self.assertEqual(account.failed, 0)
+
+    def test_gives_up_after_retry(self):
+        account = self._account(
+            [
+                _FakeResponse({"msg": "bad gateway"}, 502),
+                _FakeResponse({"msg": "bad gateway"}, 502),
+            ]
+        )
+        with mock.patch.object(netease.time, "sleep"):
+            payload = account.call("POST", "/x")
+        self.assertEqual(payload, {})
+        self.assertEqual(account.session.calls, 2)
+        self.assertEqual(account.failed, 1)
 
 
 class NeteaseScrobbleTest(unittest.TestCase):

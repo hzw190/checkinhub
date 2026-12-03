@@ -80,18 +80,29 @@ class NeteaseAccount:
             body = dict(kwargs.pop("json", {}) or {})
             body["cookie"] = self.cookie
             kwargs["json"] = body
-        try:
-            response = self.session.request(method, url, timeout=30, **kwargs)
-            response.raise_for_status()
-            payload = response.json()
-        except Exception as exc:
-            if not soft:
-                self.failed += 1
-            # 不要把 url / 异常原文打出来：query_cookie 模式下 URL 里带 MUSIC_U。
-            status = getattr(getattr(exc, "response", None), "status_code", None)
-            reason = ("HTTP %s" % status) if status else type(exc).__name__
-            print("  [账号%d] %s 请求失败：%s（%s）" % (self.index, label or path, reason, path), flush=True)
-            return {}
+        payload = None
+        for attempt in range(2):
+            try:
+                response = self.session.request(method, url, timeout=30, **kwargs)
+                status = response.status_code
+                # 临时实例偶发 502/503/504：退避后重试一次。
+                if status in (502, 503, 504) and attempt == 0:
+                    time.sleep(1.5)
+                    continue
+                response.raise_for_status()
+                payload = response.json()
+                break
+            except Exception as exc:
+                status = getattr(getattr(exc, "response", None), "status_code", None)
+                if status in (502, 503, 504) and attempt == 0:
+                    time.sleep(1.5)
+                    continue
+                if not soft:
+                    self.failed += 1
+                # 不要把 url / 异常原文打出来：query_cookie 模式下 URL 里带 MUSIC_U。
+                reason = ("HTTP %s" % status) if status else type(exc).__name__
+                print("  [账号%d] %s 请求失败：%s（%s）" % (self.index, label or path, reason, path), flush=True)
+                return {}
         if isinstance(payload, dict):
             code = payload.get("code")
             has_error = bool(payload.get("error"))

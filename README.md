@@ -37,6 +37,7 @@
 > 8. **主动询问是否开启小众听歌任务**（默认关闭）：请先问我，并说明：
 >    - 收益：每首约 150 云贝，单日最多 10 次（约 1500 云贝/账号）
 >    - 代价：每首 30 秒 + 约 180 秒冷却；5 次约 18 分钟、10 次约 35 分钟/账号，存在风控风险，会明显拉长 Actions 运行时间
+>    - 额度：主仓库如果是 **Private**，GitHub Free 每月只有 **2,000 分钟**（所有 workflow 共用，Linux ×1）；2 个账号各 5 次约 1,300–1,600 分钟/月，10 次/账号会超过 2,000。**Public 仓库不限分钟**；Private 状态仓库只接收 git push、不运行 workflow，不消耗分钟
 >    - 前提：主仓库保持 **Public**（Actions 免费）；WorkBuddy Token 状态必须放独立的 **Private** 仓库（`STATE_REPO` + `STATE_REPO_TOKEN`），不要把凭据写进公开仓库
 >    - 只有我明确同意后，才在仓库 Variables 里设置 `NETEASE_INDIE_LISTEN=1`，并告诉我可选 `NETEASE_INDIE_LISTEN_TIMES`、`NETEASE_INDIE_LISTEN_INTERVAL`
 >
@@ -186,14 +187,23 @@ WorkBuddy 每次运行都会换一个新的 refresh token：
 
 - 主仓库保持 **Public**：Public 仓库的 Actions 分钟免费，长任务不会产生账单
 - WorkBuddy Token 状态放**独立的 Private 仓库**（例如 `checkinhub-state`），并配置 `STATE_REPO` + `STATE_REPO_TOKEN`
+- Private 状态仓库只接收 git push、**不运行 workflow，不消耗 Actions 分钟**
 - 不要把 Token/状态提交到公开仓库
 
 ```text
 hzw190/checkinhub        Public    代码 + Actions（免费分钟）
-hzw190/checkinhub-state  Private   workbuddy_tokens.json（凭据状态）
+hzw190/checkinhub-state  Private   workbuddy_tokens.json（凭据状态，不跑 workflow）
 ```
 
-如果你坚持把主仓库设为 Private：GitHub Free 计划每月 2,000 分钟，这个任务可能消耗 300–1,500+ 分钟/月，开启前先算好额度。10 次/账号 × 两个账号约 70 分钟，建议单独跑 `platform=netease` 或把 `NETEASE_INDIE_LISTEN_TIMES` 降到 5。
+**私有仓库的月度额度（重要）**：GitHub Free 的私有仓库每月只有 **2,000 分钟**，所有 workflow 共用（Linux ×1、Windows ×2、macOS ×10）。按每天 1 次网易云运行估算：
+
+| 场景 | 每天耗时（约） | 每月（约） |
+| --- | --- | --- |
+| 1 账号 × 5 次 + 基础任务 | 20–25 分钟 | 600–750 分钟 |
+| 2 账号 × 5 次 + 基础任务（含其他平台） | 45–55 分钟 | 1,350–1,650 分钟 |
+| 2 账号 × 10 次 + 基础任务（含其他平台） | 70–80 分钟 | 2,100–2,400 分钟 → **超出免费额度** |
+
+如果主仓库必须设为 Private，建议把 `NETEASE_INDIE_LISTEN_TIMES` 降到 3–5，或单独跑 `platform=netease`。Public 仓库不受这个限制。
 
 B站每天最多投 5 枚币，账号到 6 级后自动停止。想调整的话，在 `.github/workflows/daily.yml` 的 `env` 里加一行 `BILIBILI_COIN_MAX: "10"`（设 `0` 关闭）。
 
@@ -271,7 +281,7 @@ SERVERCHAN_SENDKEY=你的SendKey CHECKIN_PUSH=1 python -m checkin all
 
 - 每天两次：北京时间 **06:23**（UTC 22:23）只跑 WorkBuddy——夜猫子仅在 23:00-08:00 计数，Buddy 旅行需早上出发、中午才有礼物可领；**12:37**（UTC 04:37）跑全部平台并推送每日汇总。贴吧等平台接口幂等，午间单次签到即可，不再重复跑。两次都挪到冷门分钟（:23 / :37）是为了避开整点和常见分钟（0/5/10/30）的 cron 高峰，提高 GitHub 定时触发成功率。
 - 也可以在 Actions 页面手动运行，并选择只跑某一个平台。
-- 网易云用到的加密服务只在运行期间临时启动，跑完即销毁，Cookie 不会离开 GitHub。
+- 网易云用到的加密服务只在运行期间临时启动，跑完即销毁，Cookie 不会离开 GitHub；npm 包会缓存到 `~/.npm/_npx`，启动失败自动重启一次，接口偶发 502/503/504 会退避重试一次。
 - 开启小众听歌后，12:37 的运行会明显变长（5 次约 18 分钟/账号，10 次约 35 分钟/账号）；工作流超时已设为 90 分钟，该任务默认关闭。
 - 如果仓库 60 天没有任何提交，GitHub 可能暂停定时任务；去 Actions 页面点一次 `Enable` 即可恢复。
 
