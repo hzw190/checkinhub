@@ -80,25 +80,34 @@ xxxx
 
 ## 二、手动获取 Cookie（不用扩展）
 
-不想装扩展，或者临时在别的电脑上操作时，可以手动复制。
+不想装扩展，或者临时在别的电脑上操作时，可以用开发者工具手动复制。
 
-通用方法（三个站点一样）：
+![在 Application → Cookies 里找到对应 Cookie 并复制 Value](../docs/manual-cookie.png)
 
-1. 在浏览器里登录对应网站。
-2. 按 `F12` 打开开发者工具，切到 **Network（网络）** 面板。
-3. 按 `Ctrl+R` 刷新页面。
-4. 点列表里第一条发往该站点的请求（通常是 `www.bilibili.com` / `music.163.com` / `tieba.baidu.com` 的文档请求）。
-5. 右侧选 **Headers（标头）**，找到 **Request Headers（请求标头）** 里的 `Cookie:`，把冒号后面整行复制出来。
+通用步骤：
 
-然后按平台取字段：
+1. 在浏览器登录对应网站。
+2. 按 `F12` 打开开发者工具，切到 **Application（应用）**。
+3. 左侧展开 **Storage（存储）→ Cookies**，点对应站点（`https://www.bilibili.com`、`https://music.163.com`、`https://tieba.baidu.com`）。
+4. 找到需要的 Cookie，双击 **Value** 列，复制整段值。
 
-| 平台 | 从 Cookie 里取什么 | 填成什么格式 |
+各平台需要的值：
+
+| 平台 | 需要的 Cookie | 填成什么格式 |
 | --- | --- | --- |
-| B站 | `SESSDATA=...` 和 `bili_jct=...` | `SESSDATA=值; bili_jct=值`（也支持 `值\|值`） |
-| 网易云 | 整行 Cookie | 原样粘贴，确认包含 `MUSIC_U` 和 `__csrf` |
-| 贴吧 | `BDUSS=...` 的值 | 只填值，不要 `BDUSS=`；值中间的 `~` 要保留 |
+| B站 | `SESSDATA`、`bili_jct` | `SESSDATA=值; bili_jct=值`（也支持 `值\|值`） |
+| 网易云 | `MUSIC_U`、`__csrf` | `MUSIC_U=值; __csrf=值` |
+| 贴吧 | `BDUSS` | 只填值，不要带 `BDUSS=` |
 
-> `SESSDATA`、`MUSIC_U`、`BDUSS` 都是 HttpOnly Cookie，在 Console 里用 `document.cookie` 读不到，必须从 Network 请求头或 Application → Cookies 里看。
+每个值是做什么的：
+
+- **SESSDATA**：B站登录凭证，失效后所有 B 站任务都会失败。
+- **bili_jct**：B站 CSRF 令牌，投币、签到等写操作要用，要和 SESSDATA 成对。
+- **MUSIC_U**：网易云登录凭证（HttpOnly），`document.cookie` 读不到。
+- **__csrf**：网易云 CSRF 令牌，签到、领奖等写接口需要。
+- **BDUSS**：百度账号登录凭证（HttpOnly），贴吧签到必需；中间可能带 `~`，不要删。
+
+> 如果 Application 面板里没有对应站点，先在网页上刷新一次；仍然找不到，就改用 **Network（网络）** 面板，刷新后从请求头的 `Cookie:` 里复制整行。
 
 ---
 
@@ -151,6 +160,6 @@ powershell -ExecutionPolicy Bypass -File tools/workbuddy-token/Get-WorkBuddyToke
 | WorkBuddy | `WORKBUDDY_REFRESH_TOKEN` | 本文件夹 `workbuddy-token/` 脚本 |
 | 贴吧 | `TIEBA_BDUSS` | 扩展「复制」，或手动取 `BDUSS` |
 | B站 | `BILIBILI_ACCOUNTS` | 扩展「复制」，或手动拼 `SESSDATA=...; bili_jct=...` |
-| 网易云 | `NETEASE_ACCOUNTS` | 扩展「复制」，或手动复制整行 Cookie |
+| 网易云 | `NETEASE_ACCOUNTS` | 扩展「复制」，或手动拼接 `MUSIC_U` 与 `__csrf` |
 
 多账号就一行一个，不要用逗号分隔。

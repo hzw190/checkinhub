@@ -65,7 +65,7 @@
 | `WORKBUDDY_REFRESH_TOKEN` | 一行 `手机号:AT:RT` | 运行 `tools/workbuddy-token/` 里的脚本 |
 | `TIEBA_BDUSS` | 一行一个 BDUSS | 扩展复制，或手动取 |
 | `BILIBILI_ACCOUNTS` | 一行 `SESSDATA=...; bili_jct=...` | 扩展复制，或手动拼 |
-| `NETEASE_ACCOUNTS` | 一行完整 Cookie | 扩展复制，或手动取 |
+| `NETEASE_ACCOUNTS` | 一行 Cookie（含 `MUSIC_U`、`__csrf`） | 扩展复制，或手动拼接 |
 
 具体怎么取，见下面的「获取凭据」，完整教程在 **[tools/README.md](tools/README.md)**。
 
@@ -91,14 +91,34 @@
 
 安装步骤、复制格式、排查方法都在 **[tools/README.md](tools/README.md)**。
 
-### 方式二：手动从浏览器复制
+### 方式二：手动从开发者工具复制
 
-1. 登录对应网站，按 `F12` → `Network` → 刷新页面。
-2. 点第一条发往该站点的请求 → `Headers` → `Request Headers` → 复制 `Cookie:` 整行。
-3. 按平台取字段：
-   - **B站**：取 `SESSDATA` 和 `bili_jct`，拼成 `SESSDATA=值; bili_jct=值`。
-   - **网易云**：整行 Cookie 原样粘贴，确认包含 `MUSIC_U` 和 `__csrf`。
-   - **贴吧**：只取 `BDUSS` 的值，不要带 `BDUSS=`，值中间的 `~` 要保留。
+![在 Application → Cookies 里找到对应 Cookie 并复制 Value](docs/manual-cookie.png)
+
+通用步骤：
+
+1. 在浏览器登录对应网站。
+2. 按 `F12` 打开开发者工具，切到 **Application（应用）**。
+3. 左侧展开 **Storage（存储）→ Cookies**，点对应站点，比如 `https://music.163.com`。
+4. 在列表里找到需要的 Cookie，双击 **Value** 列，复制整段值。
+
+各平台需要的值：
+
+| 平台 | 需要的 Cookie | 填写格式 |
+| --- | --- | --- |
+| B站 | `SESSDATA`、`bili_jct` | `SESSDATA=值; bili_jct=值`（也支持 `值\|值`） |
+| 网易云 | `MUSIC_U`、`__csrf` | `MUSIC_U=值; __csrf=值` |
+| 贴吧 | `BDUSS` | 只填值，不要带 `BDUSS=` |
+
+每个值是做什么的：
+
+- **SESSDATA**：B站登录凭证，决定账号身份；失效后 B 站所有任务都会失败。
+- **bili_jct**：B站 CSRF 令牌，投币、签到等写操作要用，必须和 SESSDATA 一起填。
+- **MUSIC_U**：网易云登录凭证（HttpOnly），网页 JS 读不到，只能在开发者工具里看。
+- **__csrf**：网易云 CSRF 令牌，签到、领奖等写接口需要。
+- **BDUSS**：百度账号登录凭证（HttpOnly），贴吧签到必需；值中间可能带 `~`，是值的一部分，不要删。
+
+> 如果 Application 面板里找不到，也可以切到 **Network（网络）**，刷新页面后点第一条请求，在 `Request Headers` 的 `Cookie:` 里复制整行。
 
 ### WorkBuddy Token
 
