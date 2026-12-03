@@ -18,6 +18,7 @@ FREE_LISTEN_ROUNDS = max(0, min(60, (FREE_LISTEN_TARGET + 29) // 30))
 # 云贝广告任务：官方 H5 只传 yunbeiAmount 即可领取，单日上限 10 次 × 150 云贝。
 YUNBEI_AD_MAX = max(0, min(10, int(env("NETEASE_YUNBEI_AD_MAX", "10") or 10)))
 YUNBEI_AD_INTERVAL = 0.8
+FREE_LISTEN_GAIN_MINUTES = 30
 # 会员任务奖励一键领取；没有会员或没有可领项时接口会返回非 0，按软失败处理。
 VIP_REWARD_ENABLED = (env("NETEASE_VIP_REWARD", "1") or "1").strip().lower() not in ("0", "false", "off", "no")
 
@@ -50,7 +51,10 @@ class NeteaseAccount:
         except Exception as exc:
             if not soft:
                 self.failed += 1
-            print("  [账号%d] %s 请求失败：%s" % (self.index, label or path, exc), flush=True)
+            # 不要把 url / 异常原文打出来：query_cookie 模式下 URL 里带 MUSIC_U。
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            reason = ("HTTP %s" % status) if status else type(exc).__name__
+            print("  [账号%d] %s 请求失败：%s（%s）" % (self.index, label or path, reason, path), flush=True)
             return {}
         if isinstance(payload, dict):
             code = payload.get("code")
@@ -85,9 +89,9 @@ class NeteaseAccount:
             return
         payload = self.call("POST", "/vip/growthpoint/getall", label="会员任务奖励", soft=True)
         if payload is True or (isinstance(payload, dict) and payload.get("code") in (200, 0)):
-            self.notes.append("会员任务奖励：已领取")
+            self.notes.append("会员任务奖励：已领取（+成长值）")
         else:
-            self.notes.append("会员任务奖励：%s" % summarize(payload))
+            self.notes.append("会员任务奖励：%s（+0 成长值）" % summarize(payload))
 
     def yunbei_sign(self) -> None:
         sign = self.call("POST", "/yunbei/sign", query_cookie=True, label="云贝签到")
@@ -112,8 +116,8 @@ class NeteaseAccount:
         amount = int(amount) if isinstance(amount, (int, float)) and amount > 0 else 150
         remaining = max(0, YUNBEI_AD_MAX - times)
         if remaining <= 0:
-            print("  [账号%d] 云贝任务今日已达上限（%d 次），跳过" % (self.index, times), flush=True)
-            self.notes.append("云贝任务：今日已达上限")
+            print("  [账号%d] 云贝广告任务今日已达上限（%d/%d），跳过" % (self.index, times, YUNBEI_AD_MAX), flush=True)
+            self.notes.append("云贝广告任务：今日已达上限（%d/%d，+0 云贝）" % (times, YUNBEI_AD_MAX))
             return
         gained = 0
         for i in range(remaining):
@@ -137,8 +141,8 @@ class NeteaseAccount:
             if i + 1 < remaining:
                 time.sleep(YUNBEI_AD_INTERVAL)
         if gained:
-            print("  [账号%d] 云贝任务领取 %d 次（+%d 云贝）" % (self.index, gained, gained * amount), flush=True)
-            self.notes.append("云贝任务：领取 %d 次（+%d 云贝）" % (gained, gained * amount))
+            print("  [账号%d] 云贝广告任务领取 %d 次（+%d 云贝）" % (self.index, gained, gained * amount), flush=True)
+            self.notes.append("云贝广告任务：领取 %d 次（+%d 云贝）" % (gained, gained * amount))
 
     def scrobble(self) -> None:
         if not self.playlist_id:
@@ -173,7 +177,7 @@ class NeteaseAccount:
             time.sleep(0.2)
         print("  [账号%d] 听歌打卡上报 %d 首" % (self.index, played), flush=True)
         if played:
-            self.notes.append("听歌打卡 %d 首" % played)
+            self.notes.append("听歌打卡：%d 首" % played)
 
     def free_listen(self) -> None:
         if FREE_LISTEN_ROUNDS <= 0:
@@ -197,7 +201,7 @@ class NeteaseAccount:
                 break
             gained += 1
             time.sleep(0.5)
-        self.notes.append("免费听：领取 %d 次" % gained)
+        self.notes.append("免费听：领取 %d 次（+%d 分钟）" % (gained, gained * FREE_LISTEN_GAIN_MINUTES))
 
     def run(self) -> bool:
         """执行全部任务；返回 False 表示 Cookie 已失效。"""
@@ -250,7 +254,7 @@ def run(logger=print, dry_run: bool = False) -> Result:
             authed = account.run()
         except Exception as exc:
             account.failed += 1
-            logger("  [账号%d] 异常：%s" % (index, exc))
+            logger("  [账号%d] 异常：%s" % (index, type(exc).__name__))
         if not authed:
             result.warn("账号%d：MUSIC_U 已失效，请重新登录网易云后更新 Secret" % index)
         result.ok += account.ok

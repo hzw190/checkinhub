@@ -222,8 +222,8 @@ class BiliAccount:
                     "  [账号%d] 点亮失败 %s code=%s" % (self.index, medal_info.get("medal_name", "?"), data.get("code")),
                     flush=True,
                 )
-        print("  [账号%d] 粉丝牌点亮 %d/%d" % (self.index, lit, len(targets)), flush=True)
-        self.notes.append("粉丝牌点亮 %d/%d 枚" % (lit, len(targets)))
+        print("  [账号%d] 粉丝牌点亮 %d/%d（+亲密度）" % (self.index, lit, len(targets)), flush=True)
+        self.notes.append("粉丝牌点亮 %d/%d 枚（+亲密度）" % (lit, len(targets)))
         return lit
 
     def silver_to_coin(self) -> None:
@@ -239,8 +239,12 @@ class BiliAccount:
             "%s?csrf=%s&platform=web" % (SILVER2COIN, self.jct),
             referer="https://live.bilibili.com/",
         )
-        print("  [账号%d] 银瓜子换硬币=%s（余%s，今日可换%s次）" % (self.index, describe(data), silver, left), flush=True)
-        self.notes.append("银瓜子换硬币：%s" % describe(data))
+        if data.get("code") == 0:
+            print("  [账号%d] 银瓜子换硬币：成功（+1 硬币，余%s，今日可换%s次）" % (self.index, silver, left), flush=True)
+            self.notes.append("银瓜子换硬币：成功（+1 硬币）")
+        else:
+            print("  [账号%d] 银瓜子换硬币：%s（+0 硬币，余%s，今日可换%s次）" % (self.index, describe(data), silver, left), flush=True)
+            self.notes.append("银瓜子换硬币：%s（+0 硬币）" % describe(data))
 
     def recommendations(self) -> list[dict]:
         """首页推荐列表，缓存一次供观看与投币共用。"""
@@ -277,8 +281,12 @@ class BiliAccount:
             },
             referer="https://www.bilibili.com/video/av%s" % aid,
         )
-        print("  [账号%d] 主站观看心跳=%s" % (self.index, describe(beat)), flush=True)
-        self.notes.append("观看视频：%s" % describe(beat))
+        if beat.get("code") == 0:
+            print("  [账号%d] 主站观看：成功（+5 经验）" % self.index, flush=True)
+            self.notes.append("观看视频：成功（+5 经验）")
+        else:
+            print("  [账号%d] 主站观看：%s（+0 经验）" % (self.index, describe(beat)), flush=True)
+            self.notes.append("观看视频：%s（+0 经验）" % describe(beat))
 
     def share_video(self) -> None:
         """分享首页第一个推荐视频。
@@ -291,7 +299,7 @@ class BiliAccount:
         items = self.recommendations()
         if not items:
             print("  [账号%d] 无推荐视频，跳过分享" % self.index, flush=True)
-            self.notes.append("分享：暂无推荐视频")
+            self.notes.append("分享：暂无推荐视频（+0 经验）")
             return
         item = items[0]
         aid = item.get("id")
@@ -307,35 +315,35 @@ class BiliAccount:
         )
         code = data.get("code")
         if code == 0:
-            print("  [账号%d] 分享成功：%s" % (self.index, title or aid), flush=True)
-            self.notes.append("分享视频：成功")
+            print("  [账号%d] 分享成功：%s（+5 经验）" % (self.index, title or aid), flush=True)
+            self.notes.append("分享视频：成功（+5 经验）")
         elif code == -403:
-            print("  [账号%d] 分享被风控拒绝（-403），跳过当日分享" % self.index, flush=True)
-            self.notes.append("分享视频：风控拒绝，已跳过")
+            print("  [账号%d] 分享被风控拒绝（-403），跳过当日分享（+0 经验）" % self.index, flush=True)
+            self.notes.append("分享视频：风控拒绝，已跳过（+0 经验）")
         else:
-            print("  [账号%d] 分享失败：%s" % (self.index, describe(data)), flush=True)
-            self.notes.append("分享视频：%s" % describe(data))
+            print("  [账号%d] 分享失败：%s（+0 经验）" % (self.index, describe(data)), flush=True)
+            self.notes.append("分享视频：%s（+0 经验）" % describe(data))
 
     def coin_videos(self) -> None:
         """首页推荐视频投币，每天最多 COIN_MAX 枚；账号 6 级后停止。"""
         if COIN_MAX <= 0:
             return
         if self.level >= COIN_STOP_LEVEL:
-            print("  [账号%d] 已 %d 级，不再自动投币" % (self.index, self.level), flush=True)
-            self.notes.append("投币：已 %d 级，不再自动投币" % self.level)
+            print("  [账号%d] 已 %d 级，不再自动投币（+0 经验）" % (self.index, self.level), flush=True)
+            self.notes.append("投币：已 %d 级，不再自动投币（+0 经验）" % self.level)
             return
         # 投币经验每天上限 50（每枚 10 经验），已投过则只补差额
         raw_exp = self.api("GET", COIN_EXP).get("data")
         today_exp = int(raw_exp) if isinstance(raw_exp, (int, float)) else 0
         limit = min(COIN_MAX, max(0, (50 - today_exp) // 10))
         if limit <= 0:
-            print("  [账号%d] 今日投币经验已满（%s/50），跳过" % (self.index, today_exp), flush=True)
-            self.notes.append("投币：今日经验已满（%s/50）" % today_exp)
+            print("  [账号%d] 今日投币经验已满（%s/50），跳过（+0 经验）" % (self.index, today_exp), flush=True)
+            self.notes.append("投币：今日经验已满（%s/50，+0 经验）" % today_exp)
             return
         items = self.recommendations()
         if not items:
-            print("  [账号%d] 无推荐视频，跳过投币" % self.index, flush=True)
-            self.notes.append("投币：暂无推荐视频")
+            print("  [账号%d] 无推荐视频，跳过投币（+0 经验）" % self.index, flush=True)
+            self.notes.append("投币：暂无推荐视频（+0 经验）")
             return
 
         for item in items:
@@ -380,7 +388,7 @@ class BiliAccount:
             flush=True,
         )
         if self.coins:
-            self.notes.append("投币 %d 枚，+%d 经验" % (self.coins, self.coins * 10))
+            self.notes.append("投币：%d 枚（+%d 经验）" % (self.coins, self.coins * 10))
 
     def run(self) -> int:
         if not self.bootstrap():

@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """新增任务的单元测试：B站分享、网易云云贝任务与响应格式兼容。"""
 
+import io
 import unittest
 from unittest import mock
 
@@ -32,7 +33,7 @@ class BilibiliShareTest(unittest.TestCase):
 
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0][2].get("retry"), 0)
-        self.assertIn("分享视频：风控拒绝，已跳过", account.notes)
+        self.assertIn("分享视频：风控拒绝，已跳过（+0 经验）", account.notes)
 
     def test_disabled_does_not_call_api(self):
         account = self._account()
@@ -47,7 +48,7 @@ class BilibiliShareTest(unittest.TestCase):
         account.api = lambda *a, **k: {"code": 0}
         with mock.patch.object(bilibili, "SHARE_ENABLED", True):
             account.share_video()
-        self.assertIn("分享视频：成功", account.notes)
+        self.assertIn("分享视频：成功（+5 经验）", account.notes)
 
 
 class NeteaseYunbeiTaskTest(unittest.TestCase):
@@ -72,7 +73,7 @@ class NeteaseYunbeiTaskTest(unittest.TestCase):
             account.yunbei_ad_tasks()
 
         self.assertEqual(sum(1 for path in calls if path.endswith("/finish/v1")), 2)
-        self.assertIn("云贝任务：领取 2 次（+300 云贝）", account.notes)
+        self.assertIn("云贝广告任务：领取 2 次（+300 云贝）", account.notes)
 
     def test_stops_on_limit_code(self):
         account = self._account()
@@ -104,7 +105,7 @@ class NeteaseYunbeiTaskTest(unittest.TestCase):
             account.yunbei_ad_tasks()
 
         self.assertEqual(sum(1 for path in calls if path.endswith("/finish/v1")), 0)
-        self.assertIn("云贝任务：今日已达上限", account.notes)
+        self.assertIn("云贝广告任务：今日已达上限（10/10，+0 云贝）", account.notes)
 
 
 class _FakeResponse:
@@ -147,6 +148,34 @@ class NeteaseCallTest(unittest.TestCase):
         account = self._account({"code": 400, "message": "单日完成任务数已达上限"})
         account.call("POST", "/yunbei/task/finish/v1", soft=True)
         self.assertEqual((account.ok, account.failed), (0, 0))
+
+
+class _BoomSession:
+    def request(self, *args, **kwargs):
+        raise RuntimeError(
+            "502 for url: http://127.0.0.1:3000/scrobble/v1?cookie=MUSIC_U%3Dsecret-value"
+        )
+
+
+class NeteaseLogSafetyTest(unittest.TestCase):
+    def test_error_log_does_not_leak_cookie(self):
+        account = netease.NeteaseAccount.__new__(netease.NeteaseAccount)
+        account.base = "http://127.0.0.1:3000"
+        account.cookie = "MUSIC_U=secret-value; __csrf=csrf-value"
+        account.index = 1
+        account.ok = 0
+        account.failed = 0
+        account.session = _BoomSession()
+
+        buf = io.StringIO()
+        with mock.patch("sys.stdout", buf):
+            payload = account.call("GET", "/scrobble/v1", query_cookie=True)
+
+        self.assertEqual(payload, {})
+        output = buf.getvalue()
+        self.assertNotIn("MUSIC_U", output)
+        self.assertNotIn("secret-value", output)
+        self.assertNotIn("csrf-value", output)
 
 
 if __name__ == "__main__":
