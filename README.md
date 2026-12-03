@@ -25,9 +25,9 @@
 >
 > 1. 准备环境：检查本机是否安装并登录了 `gh`（GitHub CLI）。没有就帮我安装，再用 `gh auth login` 登录（需要 repo 和 workflow 权限）。
 > 2. 准备仓库：把这个仓库 Fork 或克隆到我自己的账号下，优先用私有仓库；如果我已经有同名仓库，直接用它，不要重复创建。
-> 3. 获取凭据：阅读仓库里的 README.md 和 tools/README.md，然后**教我自己操作**，不要替我下载、安装扩展或脚本（太慢，也容易出错）：
->    - 浏览器扩展：告诉我怎么在 Edge / Chrome 里加载 `tools/extension`，以及登录后怎么复制；
->    - WorkBuddy：告诉我运行 `tools/workbuddy-token/get_workbuddy_token.py`（Windows 也可以用 `Get-WorkBuddyToken.ps1`）的具体命令；
+> 3. 获取凭据：阅读仓库里的 README.md 和 tools/README.md，**帮我安装好浏览器扩展和 WorkBuddy Token 脚本**；安装完成后，告诉我具体怎么用：
+>    - 浏览器扩展：把它加载到我的 Edge / Chrome，告诉我点哪里登录、登录后怎么复制三个站点的凭据；
+>    - WorkBuddy 脚本：帮我准备好运行环境，或直接运行 `tools/workbuddy-token/get_workbuddy_token.py`（Windows 也可以用 `Get-WorkBuddyToken.ps1`），并告诉我需要先在哪个客户端登录；
 >    - 最终需要四类凭据：WorkBuddy 的 `手机号:AT:RT`、贴吧 BDUSS、B站 SESSDATA 和 bili_jct、网易云 MUSIC_U 和 __csrf；
 >    - 我把结果贴给你，你只负责校验格式并写入 Secrets。
 > 4. 上传 Secrets：用 `gh secret set` 直接写入我的仓库，名称严格使用 `WORKBUDDY_REFRESH_TOKEN`、`TIEBA_BDUSS`、`BILIBILI_ACCOUNTS`、`NETEASE_ACCOUNTS`；如果我提供 Server酱 SendKey，再加 `SERVERCHAN_SENDKEY`。我暂时不用的平台不要填，留空会自动跳过。
