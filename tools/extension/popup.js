@@ -28,11 +28,21 @@ const SITES = {
     },
     copyLabel: "TIEBA_BDUSS",
   },
+  taobao: {
+    label: "淘宝闪购",
+    login: "https://h5.ele.me/",
+    format(data) {
+      return Object.entries(data)
+        .map(([name, value]) => `${name}=${value}`)
+        .join("; ");
+    },
+    copyLabel: "ELEME_COOKIES",
+  },
 };
 
 const DEFAULTS = {
   settings: { playlistId: "" },
-  accounts: { bilibili: [], netease: [], tieba: [] },
+  accounts: { bilibili: [], netease: [], tieba: [], taobao: [] },
 };
 
 let state = DEFAULTS;
@@ -90,7 +100,20 @@ function render() {
     const stateText = card.querySelector('[data-role="state"]');
 
     dot.classList.toggle("on", accounts.length > 0);
-    stateText.textContent = accounts.length ? `已记录 ${accounts.length} 个` : "未检测到登录";
+    if (!accounts.length) {
+      stateText.textContent = "未检测到登录";
+    } else if (siteKey === "taobao") {
+      const data = (accounts[0] && accounts[0].data) || {};
+      if (!data.SID) {
+        stateText.textContent = `已记录 ${accounts.length} 个 · 缺 SID`;
+      } else if (!data.cookie2) {
+        stateText.textContent = `已记录 ${accounts.length} 个 · 缺 cookie2`;
+      } else {
+        stateText.textContent = `已记录 ${accounts.length} 个`;
+      }
+    } else {
+      stateText.textContent = `已记录 ${accounts.length} 个`;
+    }
   }
 
   document.getElementById("playlist").value = state.settings.playlistId || "";
@@ -109,7 +132,7 @@ function copyAll() {
     return;
   }
   copyText(blocks.join("\n\n")).then(() => {
-    setStatus("已复制全部凭据，粘贴到 GitHub Secrets 即可");
+    setStatus("已复制全部凭据，粘贴到对应任务即可");
   });
 }
 
@@ -156,7 +179,7 @@ function bindEvents() {
 
   document.getElementById("clear").addEventListener("click", async () => {
     if (!confirm("清空所有已记录的 Cookie？")) return;
-    state.accounts = { bilibili: [], netease: [], tieba: [] };
+    state.accounts = { bilibili: [], netease: [], tieba: [], taobao: [] };
     await saveState();
     render();
     setStatus("已清空");

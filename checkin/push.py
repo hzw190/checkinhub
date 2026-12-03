@@ -21,6 +21,7 @@ PLATFORM_NAMES = {
     "tieba": "百度贴吧",
     "bilibili": "B站",
     "netease": "网易云音乐",
+    "eleme": "饿了么幸运星",
 }
 
 

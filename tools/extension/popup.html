@@ -66,6 +66,23 @@
         </button>
       </div>
     </section>
+    <section class="card" data-site="taobao">
+      <div class="site-row">
+        <button class="site-icon" data-role="login" title="打开淘宝闪购"><img class="site-img" src="icons/taobao.svg" alt="淘宝闪购" /></button>
+        <div class="info">
+          <button class="name" data-role="login" title="打开淘宝闪购">淘宝闪购</button>
+          <div class="status"><span class="dot" data-role="dot"></span><span data-role="state">未检测到登录</span></div>
+        </div>
+        <button class="login" data-role="login" title="打开淘宝闪购">登录</button>
+        <button class="copy" data-role="copy" title="复制闪购 Cookie">
+          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="5" y="2" width="8" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3 5v8a1 1 0 0 0 1 1h7" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+          复制
+        </button>
+        <button class="trash" data-role="clear" title="清空淘宝闪购记录">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+        </button>
+      </div>
+    </section>
   </main>
 
   <div class="divider"></div>
@@ -82,7 +99,7 @@
   </div>
 
   <p class="toast" id="status"></p>
-  <p class="hint"><span class="info-icon">i</span>Cookie 只存本机，复制全部后发给 AI 自动配置。</p>
+  <p class="hint"><span class="info-icon">i</span>Cookie 只存本机；淘宝闪购卡片复制的是 ELEME_COOKIES，用于饿了么幸运星。</p>
 
   <script src="popup.js"></script>
 </body>

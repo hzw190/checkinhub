@@ -1,7 +1,7 @@
 /**
  * CheckinHub Cookie Helper - 后台脚本
  *
- * 只做一件事：当 B站 / 网易云 / 贴吧的 Cookie 变化时，把登录需要的字段
+ * 只做一件事：当 B站 / 网易云 / 贴吧 / 淘宝的 Cookie 变化时，把登录需要的字段
  * 保存到 chrome.storage.local。数据不会离开本机。
  */
 
@@ -30,12 +30,35 @@ const SITES = {
     pick: ["BDUSS"],
     idField: "BDUSS",
   },
+  taobao: {
+    label: "淘宝闪购",
+    domains: ["taobao.com", "tmall.com", "ele.me", "eleme.hk"],
+    urls: [
+      "https://h5.ele.me/",
+      "https://tb.ele.me/",
+      "https://www.ele.me/",
+      "https://passport.ele.me/",
+      "https://www.taobao.com/",
+      "https://login.taobao.com/",
+      "https://i.taobao.com/",
+      "https://www.tmall.com/",
+    ],
+    required: ["SID", "cookie2"],
+    pick: [
+      "SID", "cookie2", "unb", "_tb_token_", "sgcookie", "t", "cna",
+      "_m_h5_tk", "_m_h5_tk_enc", "cookie17", "_l_g_", "lgc", "tracknick", "dnk",
+    ],
+    idField: "unb",
+    idFallbacks: ["SID"],
+    // 同一个 cookie2 可能同时存在于淘宝域和饿了么域，优先用饿了么域。
+    prefer: ["ele.me", "eleme.hk"],
+  },
 };
 
 const STORAGE_KEY = "checkinhub";
 const DEFAULTS = {
-  settings: { bilibili: true, netease: true, tieba: true, playlistId: "" },
-  accounts: { bilibili: [], netease: [], tieba: [] },
+  settings: { bilibili: true, netease: true, tieba: true, taobao: true, playlistId: "" },
+  accounts: { bilibili: [], netease: [], tieba: [], taobao: [] },
 };
 
 async function loadState() {
@@ -51,9 +74,13 @@ async function saveState(state) {
   await chrome.storage.local.set({ [STORAGE_KEY]: state });
 }
 
-function matchesSite(domain, site) {
+function matchesDomain(domain, bases) {
   const clean = String(domain || "").replace(/^\./, "").toLowerCase();
-  return site.domains.some((base) => clean === base || clean.endsWith("." + base));
+  return bases.some((base) => clean === base || clean.endsWith("." + base));
+}
+
+function matchesSite(domain, site) {
+  return matchesDomain(domain, site.domains);
 }
 
 function siteOfDomain(domain) {
@@ -124,6 +151,14 @@ async function capture(siteKey) {
       map[cookie.name] = cookie.value;
     }
   }
+  if (site.prefer) {
+    for (const cookie of relevant) {
+      if (!matchesDomain(cookie.domain, site.prefer)) continue;
+      if (cookie.path === "/" || !(cookie.name in map)) {
+        map[cookie.name] = cookie.value;
+      }
+    }
+  }
   if (!site.required.every((name) => map[name])) {
     return {
       missing: site.required.filter((name) => !map[name]),
@@ -147,7 +182,10 @@ async function capture(siteKey) {
     for (const name of site.pick) {
       if (map[name]) data[name] = map[name];
     }
-    idValue = map[site.idField] || Object.values(data)[0] || "";
+    idValue = map[site.idField] || "";
+  }
+  if (!idValue) {
+    idValue = (site.idFallbacks || []).map((name) => map[name]).find(Boolean) || "";
   }
 
   const id = maskId(idValue);

@@ -12,12 +12,16 @@ on:
           - tieba
           - bilibili
           - netease
+          - eleme
         default: all
   schedule:
-    # UTC 22:23 / 04:37 = 北京 06:23 / 12:37
+    # UTC 22:23 / 00:30 / 04:37 = 北京 06:23 / 08:30 / 12:37
     # 早间只跑 WorkBuddy（夜猫子 23-08 点计数、Buddy 旅行需早出发中午领礼）；
-    # 两次都挪到冷门分钟（:23 / :37），避开整点/常见分钟（0/5/10/30）的 cron 高峰，提高触发成功率。
+    # 08:30 单独跑饿了么幸运星（原本机计划任务时间）；
+    # 午间跑全部并推送汇总（幸运星当天已成功过会从状态文件跳过，汇总里回放早间结果）。
+    # 都挪到冷门分钟（:23 / :30 / :37），避开整点/常见分钟（0/5/10/30）的 cron 高峰，提高触发成功率。
     - cron: "23 22 * * *"
+    - cron: "30 0 * * *"
     - cron: "37 4 * * *"
 
 permissions:
@@ -34,14 +38,18 @@ jobs:
     # 开启小众听歌（每账号 5-10 次、每次约 3.5 分钟）会明显变长，留足余量。
     timeout-minutes: 90
     env:
-      # 定时触发时：早间(UTC 22:23)只跑 workbuddy，午间(UTC 04:37)跑全部；
+      # 定时触发时：06:23 只跑 workbuddy，08:30 只跑 eleme，12:37 跑全部；
       # 手动触发时按选择的 platform 跑。
-      PLATFORM: ${{ github.event.inputs.platform || (github.event.schedule == '23 22 * * *' && 'workbuddy' || 'all') }}
+      PLATFORM: ${{ github.event.inputs.platform || (github.event.schedule == '23 22 * * *' && 'workbuddy' || (github.event.schedule == '30 0 * * *' && 'eleme' || 'all')) }}
       WORKBUDDY_REFRESH_TOKEN: ${{ secrets.WORKBUDDY_REFRESH_TOKEN }}
       TIEBA_BDUSS: ${{ secrets.TIEBA_BDUSS }}
       BILIBILI_ACCOUNTS: ${{ secrets.BILIBILI_ACCOUNTS }}
       NETEASE_ACCOUNTS: ${{ secrets.NETEASE_ACCOUNTS }}
       NETEASE_API_BASE: ${{ secrets.NETEASE_API_BASE }}
+      # 饿了么幸运星：每行一个账号，格式「备注#cookie」或裸 Cookie；
+      # 用浏览器扩展的「淘宝闪购」卡片复制。ELM_COOKIE 是兼容旧配置的别名。
+      ELEME_COOKIES: ${{ secrets.ELEME_COOKIES }}
+      ELM_COOKIE: ${{ secrets.ELM_COOKIE }}
       # 小众听歌默认关闭。要开启时在仓库 Variables 里设 NETEASE_INDIE_LISTEN=1，
       # 不需要改工作流。可选：NETEASE_INDIE_LISTEN_TIMES（默认 5）、
       # NETEASE_INDIE_LISTEN_INTERVAL（默认 180 秒）。
@@ -51,6 +59,15 @@ jobs:
       NETEASE_FREE_LISTEN_MINUTES: ${{ vars.NETEASE_FREE_LISTEN_MINUTES || '1440' }}
       NETEASE_VIP_REWARD: ${{ vars.NETEASE_VIP_REWARD || '1' }}
       BILIBILI_SHARE: ${{ vars.BILIBILI_SHARE || '1' }}
+      # 幸运星可选配置（仓库 Variables）：
+      #   ELM_OFFSET_MAX  随机错峰秒数，CI 默认 0（不等待）
+      #   ELM_EXCHANGE    设 1 才自动兑换商城（会消耗幸运星）
+      #   ELM_EXCHANGE_MAX 每次最多兑几件
+      #   ELM_FORCE       设 1 忽略「当天已成功」的每日锁
+      ELM_OFFSET_MAX: ${{ vars.ELM_OFFSET_MAX || '0' }}
+      ELM_EXCHANGE: ${{ vars.ELM_EXCHANGE || '0' }}
+      ELM_EXCHANGE_MAX: ${{ vars.ELM_EXCHANGE_MAX || '1' }}
+      ELM_FORCE: ${{ vars.ELM_FORCE || '0' }}
       STATE_REPO: ${{ secrets.STATE_REPO }}
       STATE_REPO_TOKEN: ${{ secrets.STATE_REPO_TOKEN }}
       SERVERCHAN_SENDKEY: ${{ secrets.SERVERCHAN_SENDKEY }}
@@ -123,43 +140,48 @@ jobs:
       - name: Run check-in
         run: python -m checkin "$PLATFORM"
 
-      - name: Persist WorkBuddy token state
+      - name: Persist state
         if: always()
         env:
           REPO_PRIVATE: ${{ github.event.repository.private }}
         run: |
           rm -f api-enhanced.log
+          STATE_FILES="workbuddy_tokens.json lucky_devices.json lucky_state.json"
           if [ "$STATE_KIND" = "repo" ]; then
-            if [ ! -d .state/.git ] || [ ! -s .state/workbuddy_tokens.json ]; then
-              echo "没有需要保存的 Token 状态"
+            if [ ! -d .state/.git ]; then
+              echo "状态仓库不可用，跳过状态保存"
               exit 0
             fi
             cd .state
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add -f workbuddy_tokens.json
+            for file in $STATE_FILES; do
+              if [ -s "$file" ]; then
+                git add -f "$file"
+              fi
+            done
             if git diff --cached --quiet; then
-              echo "Token 状态未变化"
+              echo "状态未变化"
             else
-              git commit -m "chore: rotate workbuddy token [skip ci]"
+              git commit -m "chore: update checkin state [skip ci]"
               git push --quiet
             fi
             exit 0
           fi
           if [ "$REPO_PRIVATE" != "true" ]; then
-            echo "仓库是公开的，跳过 Token 持久化（公开仓库请配置 STATE_REPO）"
-            exit 0
-          fi
-          if [ ! -s state/workbuddy_tokens.json ]; then
-            echo "没有需要保存的 Token 状态"
+            echo "仓库是公开的，跳过状态持久化（公开仓库请配置 STATE_REPO）"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -f state/workbuddy_tokens.json
+          for file in $STATE_FILES; do
+            if [ -s "state/$file" ]; then
+              git add -f "state/$file"
+            fi
+          done
           if git diff --cached --quiet; then
-            echo "Token 状态未变化"
+            echo "状态未变化"
           else
-            git commit -m "chore: rotate workbuddy token [skip ci]"
+            git commit -m "chore: update checkin state [skip ci]"
             git push --quiet
           fi
