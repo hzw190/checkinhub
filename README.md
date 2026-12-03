@@ -17,7 +17,7 @@
 
 这个项目可以从头到尾交给 AI 完成：建仓库、上传 Secrets、触发并跑通工作流、确认定时任务。你只需要提供账号凭据，并在最后确认结果。
 
-把下面这段复制给支持终端操作的 AI（ZCode、Claude Code、Codex、Cursor、豆包、WorkBuddy 等）：
+把下面这段复制给支持终端操作的 AI（豆包、WorkBuddy、ZCode、Claude Code、Codex、Cursor 等）：
 
 > 帮我部署 CheckinHub 每日签到，仓库地址：https://github.com/hzw190/checkinhub
 >
@@ -25,7 +25,11 @@
 >
 > 1. 准备环境：检查本机是否安装并登录了 `gh`（GitHub CLI）。没有就帮我安装，再用 `gh auth login` 登录（需要 repo 和 workflow 权限）。
 > 2. 准备仓库：把这个仓库 Fork 或克隆到我自己的账号下，优先用私有仓库；如果我已经有同名仓库，直接用它，不要重复创建。
-> 3. 获取凭据：阅读仓库里的 README.md 和 tools/README.md，按教程帮我拿到四类凭据：WorkBuddy 的 `手机号:AT:RT`、贴吧 BDUSS、B站 SESSDATA 和 bili_jct、网易云 MUSIC_U 和 __csrf。优先用 `tools/extension` 浏览器扩展，装不上再用手动方式。
+> 3. 获取凭据：阅读仓库里的 README.md 和 tools/README.md，然后**教我自己操作**，不要替我下载、安装扩展或脚本（太慢，也容易出错）：
+>    - 浏览器扩展：告诉我怎么在 Edge / Chrome 里加载 `tools/extension`，以及登录后怎么复制；
+>    - WorkBuddy：告诉我运行 `tools/workbuddy-token/get_workbuddy_token.py`（Windows 也可以用 `Get-WorkBuddyToken.ps1`）的具体命令；
+>    - 最终需要四类凭据：WorkBuddy 的 `手机号:AT:RT`、贴吧 BDUSS、B站 SESSDATA 和 bili_jct、网易云 MUSIC_U 和 __csrf；
+>    - 我把结果贴给你，你只负责校验格式并写入 Secrets。
 > 4. 上传 Secrets：用 `gh secret set` 直接写入我的仓库，名称严格使用 `WORKBUDDY_REFRESH_TOKEN`、`TIEBA_BDUSS`、`BILIBILI_ACCOUNTS`、`NETEASE_ACCOUNTS`；如果我提供 Server酱 SendKey，再加 `SERVERCHAN_SENDKEY`。我暂时不用的平台不要填，留空会自动跳过。
 > 5. 跑通工作流：确认 GitHub 已识别 `.github/workflows/daily.yml`，用 `gh workflow run daily.yml -f platform=all` 触发，轮询到结束，把每个平台的结果读给我；有失败就查日志、修复后重跑，直到全部通过。
 > 6. 确认定时任务：检查工作流已启用，并确认北京时间每天 06:30、12:30 会各运行一次；12:30 那次会推送微信汇总。
