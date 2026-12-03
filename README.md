@@ -127,7 +127,7 @@ python tools/workbuddy-token/get_workbuddy_token.py
 # 输出：手机号:AT:RT
 ```
 
-前提是本机登录过 WorkBuddy 桌面端。Windows 也可以直接用 `tools/workbuddy-token/Get-WorkBuddyToken.ps1`，不需要 Python。
+前提是本机登录过 WorkBuddy 桌面端。Windows 也可以直接用 `tools/workbuddy-token/Get-WorkBuddyToken.ps1`，不需要 Python。新版客户端的 `$wbEncrypted` 加密字段会自动解密（借用客户端自己的运行时），不需要额外依赖。
 
 ## 可选配置
 

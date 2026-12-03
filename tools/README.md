@@ -117,8 +117,10 @@ WorkBuddy 的凭据不是 Cookie，而是客户端里的 `手机号:AT:RT`。这
 
 ### 前置条件
 
-- 本机安装并登录过 WorkBuddy 桌面端。
+- 本机安装过 WorkBuddy 桌面端，并至少登录过一次。
 - 有 Python 3（Windows 也可以直接用 PowerShell 版本，系统自带）。
+- 新版客户端（5.6+）会把字段存成 `$wbEncrypted` 信封，脚本会自动解密：调用本机
+  WorkBuddy 客户端自己的运行时取密钥，不需要额外安装加密库，也不需要客户端正在运行。
 
 ### 用法
 
@@ -131,6 +133,9 @@ python tools/workbuddy-token/get_workbuddy_token.py --json
 
 # Windows PowerShell（不需要 Python）
 powershell -ExecutionPolicy Bypass -File tools/workbuddy-token/Get-WorkBuddyToken.ps1
+
+# 客户端装在非默认路径时（两个版本都支持）
+python tools/workbuddy-token/get_workbuddy_token.py --exe "E:\Program Files\WorkBuddy\WorkBuddy.exe"
 ```
 
 把输出的整行 `手机号:AT:RT` 填进 `WORKBUDDY_REFRESH_TOKEN`。
@@ -148,7 +153,8 @@ powershell -ExecutionPolicy Bypass -File tools/workbuddy-token/Get-WorkBuddyToke
 | 现象 | 处理 |
 | --- | --- |
 | 找不到登录文件 | 先打开 WorkBuddy 桌面端登录一次 |
-| 提示 `$wbEncrypted` | 新版客户端把字段加密了，脚本读不出明文；重新登录桌面端后再试 |
+| 提示「找不到 WorkBuddy 客户端」 | 装在非默认路径：用 `--exe`（Python）或环境变量 `WORKBUDDY_EXE` 指定可执行文件 |
+| 提示 `KEY_MISMATCH` / `UNSUPPORTED_SUITE` | 认证文件与本机客户端不匹配：确认用的是同一份安装；客户端升级后需更新脚本 |
 | 输出为空 | 确认只登录了一个账号，重新登录一次再运行 |
 
 ---
