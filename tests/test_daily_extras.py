@@ -73,7 +73,7 @@ class NeteaseYunbeiTaskTest(unittest.TestCase):
             account.yunbei_ad_tasks()
 
         self.assertEqual(sum(1 for path in calls if path.endswith("/finish/v1")), 2)
-        self.assertIn("云贝广告任务：领取 2 次（+300 云贝）", account.notes)
+        self.assertIn("云贝广告任务：提交 2 次分配申请（待解锁，未到账）", account.notes)
 
     def test_stops_on_limit_code(self):
         account = self._account()
@@ -105,7 +105,7 @@ class NeteaseYunbeiTaskTest(unittest.TestCase):
             account.yunbei_ad_tasks()
 
         self.assertEqual(sum(1 for path in calls if path.endswith("/finish/v1")), 0)
-        self.assertIn("云贝广告任务：今日已达上限（10/10，+0 云贝）", account.notes)
+        self.assertIn("云贝广告任务：今日已达上限（10/10，未提交）", account.notes)
 
 
 class _FakeResponse:
@@ -148,6 +148,60 @@ class NeteaseCallTest(unittest.TestCase):
         account = self._account({"code": 400, "message": "单日完成任务数已达上限"})
         account.call("POST", "/yunbei/task/finish/v1", soft=True)
         self.assertEqual((account.ok, account.failed), (0, 0))
+
+
+class NeteaseScrobbleTest(unittest.TestCase):
+    def _account(self):
+        account = netease.NeteaseAccount.__new__(netease.NeteaseAccount)
+        account.index = 1
+        account.notes = []
+        account.failed = 0
+        account.playlist_id = "100"
+        return account
+
+    def test_retries_once_and_counts_success(self):
+        account = self._account()
+        track = {"id": 1, "name": "song", "dt": 60000}
+        responses = iter(
+            [
+                {"playlist": {"tracks": [track]}},
+                {},
+                {"code": 200},
+            ]
+        )
+        calls = []
+
+        def fake_call(method, path, **kwargs):
+            calls.append((path, kwargs.get("params")))
+            return next(responses)
+
+        account.call = fake_call
+        with mock.patch.object(netease.time, "sleep"):
+            account.scrobble()
+
+        self.assertIn("听歌打卡：1/1 首", account.notes)
+        self.assertEqual(account.failed, 0)
+        params = calls[1][1]
+        self.assertEqual(params.get("name"), "song")
+        self.assertEqual(params.get("total"), 60)
+
+    def test_failure_is_aggregated_into_one_note(self):
+        account = self._account()
+        responses = iter(
+            [
+                {"playlist": {"tracks": [{"id": 1}, {"id": 2}]}},
+                {},
+                {},
+                {},
+                {},
+            ]
+        )
+        account.call = lambda method, path, **kwargs: next(responses)
+        with mock.patch.object(netease.time, "sleep"):
+            account.scrobble()
+
+        self.assertIn("听歌打卡：2 首上报失败", account.notes)
+        self.assertEqual(account.failed, 1)
 
 
 class _BoomSession:
