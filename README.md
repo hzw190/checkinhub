@@ -9,7 +9,7 @@
 - 凭证只保存在你自己仓库的 Secrets 里
 - 哪个平台没配置就自动跳过，不会让工作流失败
 - 支持多账号，一行一个账号
-- 带一个浏览器扩展（另有 Android 版），登录后自动记录 Cookie，不用手动翻开发者工具
+- 带一个浏览器扩展，登录后自动记录 Cookie，不用手动翻开发者工具
 
 如果你在找这些方案，这个项目应该对得上：贴吧自动签到、B站每日任务与粉丝牌点亮、网易云黑胶乐签、云贝签到与听歌打卡、WorkBuddy 积分任务、饿了么幸运星签到，以及「跑在 GitHub Actions 上、不用服务器的多平台签到脚本」。
 
@@ -374,7 +374,6 @@ checkin/                    签到主程序（Python）
 .github/workflows/daily.yml 唯一的定时工作流
 tools/                      获取凭据的工具
   extension/                浏览器扩展：登录后自动记录 Cookie（含淘宝闪购）
-  cookie-app/               Android 版 Cookie 助手（同五站，可复制全部）
   workbuddy-token/          WorkBuddy Token 提取脚本（Python / PowerShell）
   README.md                 扩展与脚本的完整教程
 state/                      本地运行或私有仓库工作流生成的状态（Token、幸运星设备、每日锁；公开仓库不提交）

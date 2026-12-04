@@ -1,14 +1,13 @@
 # 工具包：获取签到凭据
 
-这个文件夹里有三个工具，专门解决「凭据从哪来」：
+这个文件夹里有两个工具，专门解决「凭据从哪来」：
 
 | 工具 | 用途 | 能拿到 |
 | --- | --- | --- |
 | [`extension/`](extension/) | 浏览器扩展，登录后自动记下 Cookie | B站、网易云、贴吧、淘宝闪购 |
-| [`cookie-app/`](cookie-app/) | Android App，同样的五个站点，适合手机上操作 | 同上，可一键复制全部 |
 | [`workbuddy-token/`](workbuddy-token/) | 本机脚本，读取 WorkBuddy 客户端登录信息 | `手机号:AT:RT` |
 
-这些工具都只在本机工作：扩展不发起网络请求，App 不上传数据，脚本只读本机文件，都不会上传任何东西。
+这些工具都只在本机工作：扩展不发起网络请求，脚本只读本机文件，都不会上传任何东西。
 
 ---
 
@@ -88,10 +87,6 @@ SID=xxxx; cookie2=xxxx; unb=xxxx; _tb_token_=xxxx; ...
 - 扩展只申请 `cookies`、`storage`、`tabs` 三个权限，不联网、不上传数据；淘宝卡片只读取 `taobao.com` / `tmall.com` / `ele.me` / `eleme.hk` 的 Cookie。
 - 复制出来的内容等于账号的登录凭证，不要发到群里，也不要提交到代码仓库。
 - 不想用了：点「清空记录」，或在扩展管理页移除。
-
-### Android 版（可选）
-
-不方便用电脑时，[`cookie-app/`](cookie-app/) 提供同样功能的 Android App：在手机 WebView 里登录 B站 / 网易云 / 贴吧 / 淘宝闪购，回到首页即可一键复制四站汇总，格式与扩展的「复制全部」一致。构建与使用见 [`cookie-app/README.md`](cookie-app/README.md)。
 
 ---
 
