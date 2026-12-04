@@ -97,5 +97,105 @@ class DryRunTest(unittest.TestCase):
                 eleme.run(logger=lambda *args: None, dry_run=True)
 
 
+class TaskReplayTest(unittest.TestCase):
+    """首轮查询被风控拦下（空列表）时，应重试并在第二轮补埋点、再重查。"""
+
+    def _account(self):
+        with mock.patch.object(eleme.ElmAccount, "__init__", lambda self, *a, **k: None):
+            acct = eleme.ElmAccount()
+        acct.cookie = "cookie2=1; _m_h5_tk=abcd_1234567890"
+        acct.dev = {"model": "x", "androidVersion": "14", "channel": "60"}
+        acct.result = {}
+        acct.risk_flagged = False
+        acct.task_times = 3
+        acct.star_start = 100
+        acct.star_end = 100
+        acct._log = lambda *a, **k: None
+        acct.refresh_star = lambda: 100
+        acct.homepage = lambda: {"missionCollectionId": "3112"}
+        acct.signin = lambda *a, **k: None
+        acct.draw_lottery = lambda *a, **k: None
+        acct.orderfree_draw = lambda *a, **k: None
+        acct.quiz = lambda *a, **k: None
+        acct.finish = lambda brief=False: acct.result
+        acct.report_progress = mock.Mock()
+        acct.receive_prize = lambda task: {"ok": False, "skip": True}
+        return acct
+
+    def test_empty_first_query_replays_pageviews(self):
+        acct = self._account()
+        task = {"missionDefId": "m1"}
+        acct.query_tasks = mock.Mock(side_effect=[[], [], [task], [task]])
+        with mock.patch.object(eleme.time, "sleep"), \
+                mock.patch.object(eleme, "nap_human"), \
+                mock.patch.object(eleme, "cfg", side_effect=lambda key, default="": default):
+            acct.run()
+        self.assertEqual(acct.report_progress.call_count, 2)
+        self.assertEqual(acct.report_progress.call_args_list[1].args[0], [task])
+        self.assertEqual(acct.query_tasks.call_count, 4)
+
+    def test_healthy_first_query_reports_once(self):
+        acct = self._account()
+        task = {"missionDefId": "m1"}
+        acct.query_tasks = mock.Mock(side_effect=[[task], [task]])
+        with mock.patch.object(eleme, "nap_human"), \
+                mock.patch.object(eleme, "cfg", side_effect=lambda key, default="": default):
+            acct.run()
+        self.assertEqual(acct.report_progress.call_count, 1)
+        self.assertEqual(acct.query_tasks.call_count, 2)
+
+    def _prize_task(self):
+        return {
+            "missionDefId": "m1",
+            "missionStageDTOS": [{"status": "FINISH", "rewardStatus": "", "sourceAction": {}}],
+        }
+
+    def test_prize_user_validate_is_retried(self):
+        acct = self._account()
+        task = self._prize_task()
+        acct.query_tasks = mock.Mock(side_effect=[[task], [task], [task]])
+        acct.receive_prize = mock.Mock(side_effect=[
+            {"ok": False, "msg": "FAIL_SYS_USER_VALIDATE::上滑验证"},
+            {"ok": True, "data": {"rlist": [
+                {"materialInfo": {"title": "幸运星"}, "prizeValue": "80"}]}},
+        ])
+        with mock.patch.object(eleme.time, "sleep"), \
+                mock.patch.object(eleme, "nap_human"), \
+                mock.patch.object(eleme, "cfg", side_effect=lambda key, default="": default):
+            acct.run()
+        self.assertEqual(acct.receive_prize.call_count, 2)
+        self.assertIn("领到 1 份", acct.result["任务"])
+        self.assertNotIn("未领取奖励", acct.result["任务"])
+
+    def test_prize_retry_still_blocked_is_reported(self):
+        acct = self._account()
+        task = self._prize_task()
+        acct.query_tasks = mock.Mock(side_effect=[[task], [task], [task], [task]])
+        acct.receive_prize = mock.Mock(return_value={
+            "ok": False, "msg": "FAIL_SYS_USER_VALIDATE::上滑验证"})
+        with mock.patch.object(eleme.time, "sleep"), \
+                mock.patch.object(eleme, "nap_human"), \
+                mock.patch.object(eleme, "cfg", side_effect=lambda key, default="": default):
+            acct.run()
+        self.assertIn("仍有 1 个任务未领取奖励，请手动领取", acct.result["任务"])
+
+    def test_consecutive_blocks_stop_round(self):
+        acct = self._account()
+        tasks = []
+        for index in range(4):
+            task = self._prize_task()
+            task["missionDefId"] = "m%d" % (index + 1)
+            tasks.append(task)
+        acct.query_tasks = mock.Mock(side_effect=[tasks] * 4)
+        acct.receive_prize = mock.Mock(return_value={
+            "ok": False, "msg": "FAIL_SYS_USER_VALIDATE::上滑验证"})
+        with mock.patch.object(eleme.time, "sleep"), \
+                mock.patch.object(eleme, "nap_human"), \
+                mock.patch.object(eleme, "cfg", side_effect=lambda key, default="": default):
+            acct.run()
+        # 主循环连续 3 次被拦即熔断（3 次），补领两轮各领一遍（4 + 4）
+        self.assertEqual(acct.receive_prize.call_count, 11)
+
+
 if __name__ == "__main__":
     unittest.main()

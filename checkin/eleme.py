@@ -1287,6 +1287,57 @@ class ElmAccount:
         return "、".join(cls.prize_name(x) for x in ((data or {}).get("rlist") or [])[:4])
 
     # ---------- 编排 ----------
+    def report_progress(self, tasks: list[dict]) -> None:
+        """第一轮埋点：浏览上报 + THIRD 触发（首轮与「补埋点」共用）。"""
+        if not tasks:
+            self._log("➖ 没有可埋点的任务")
+            return
+        kinds: dict[str, int] = {}
+        for t in tasks:
+            at = str(((t.get("actionConfig") or {}).get("actionType")) or "?")
+            kinds[at] = kinds.get(at, 0) + 1
+        self._log(f"第一轮：{len(tasks)} 个任务（" +
+                  "、".join(f"{k}×{v}" for k, v in sorted(kinds.items())) + "），开始埋点")
+        blocked = 0
+        if HUMAN:                                   # 打乱顺序，别每次都是固定套路
+            random.shuffle(tasks)
+        for task in tasks:
+            if self.risk_flagged:                # 埋点途中被标记 -> 立刻收手
+                self._log("🚫 已被风控标记，中止剩余埋点")
+                break
+            title = self.task_title(task)
+            try:
+                if self._is_pageview(task):
+                    if self._task_done(task):
+                        self._log(f"👁 浏览[{title}] 已完成，跳过重复上报")
+                        continue
+                    r = self.report_pageview(task)
+                    if r["ok"]:
+                        self._log(f"👁 浏览[{title}] 上报成功")
+                    else:
+                        msg = str(r["msg"])
+                        self._log(f"👁 浏览[{title}] ⚠ {msg[:50]}")
+                        if "405" in msg or "受限" in msg:
+                            blocked += 1
+                            if blocked >= 2:        # 已被限流就别继续撞，越撞越黑
+                                self._log("⛔ 连续行为受限，停止本轮埋点（改天/换 IP 再试）")
+                                break
+                    nap_human(1.6)
+                elif self._is_trigger(task):
+                    av = (task.get("actionConfig") or {}).get("actionValue") or {}
+                    total = int(av.get("finalStageCount") or 1)
+                    done = int((task.get("stage") or {}).get("count") or 0)
+                    need = min(max(0, total - done), self.task_times)
+                    self._log(f"👆 点击[{title}] {av.get('scenceCode')} 需{total}次/已{done}次/补{need}次")
+                    for i in range(need):
+                        r = self.report_trigger(task)
+                        if not r["ok"]:
+                            self._log(f"   ⚠ 触发 {i + 1}/{need}：{str(r['msg'])[:50]}")
+                            break
+                        nap_human(2.2)
+            except Exception as exc:                            # noqa: BLE001
+                self._log(f"⚠ 埋点异常[{title}]：{exc}")
+
     def run(self) -> dict:
         self._log(f"开始｜设备 {self.dev.get('model')} / Android {self.dev.get('androidVersion')}"
                   f" / {self.dev.get('channel')}")
@@ -1352,53 +1403,18 @@ class ElmAccount:
         except Exception as exc:                                # noqa: BLE001
             self.result["任务"] = f"❌ 查询异常 {exc}"
             return self.finish()
+        if not tasks and not self.risk_flagged:
+            # FAIL_SYS_USER_VALIDATE 多是瞬时校验，稍后再查往往就恢复；
+            # 不重试会让整轮一条埋点都发不出去，任务直接空跑。
+            self._log("⚠ 任务列表为空（可能是风控校验），5 秒后重试一次")
+            time.sleep(5)
+            try:
+                tasks = self.query_tasks(mission_collection_id)
+            except Exception as exc:                            # noqa: BLE001
+                self._log(f"⚠ 重试查询异常：{exc}")
 
         # 第一轮：浏览埋点 + THIRD 触发
-        kinds: dict[str, int] = {}
-        for t in tasks:
-            at = str(((t.get("actionConfig") or {}).get("actionType")) or "?")
-            kinds[at] = kinds.get(at, 0) + 1
-        self._log(f"第一轮：{len(tasks)} 个任务（" +
-                  "、".join(f"{k}×{v}" for k, v in sorted(kinds.items())) + "），开始埋点")
-        blocked = 0
-        if HUMAN:                                   # 打乱顺序，别每次都是固定套路
-            random.shuffle(tasks)
-        for task in tasks:
-            if self.risk_flagged:                # 埋点途中被标记 -> 立刻收手
-                self._log("🚫 已被风控标记，中止剩余埋点")
-                break
-            title = self.task_title(task)
-            try:
-                if self._is_pageview(task):
-                    if self._task_done(task):
-                        self._log(f"👁 浏览[{title}] 已完成，跳过重复上报")
-                        continue
-                    r = self.report_pageview(task)
-                    if r["ok"]:
-                        self._log(f"👁 浏览[{title}] 上报成功")
-                    else:
-                        msg = str(r["msg"])
-                        self._log(f"👁 浏览[{title}] ⚠ {msg[:50]}")
-                        if "405" in msg or "受限" in msg:
-                            blocked += 1
-                            if blocked >= 2:        # 已被限流就别继续撞，越撞越黑
-                                self._log("⛔ 连续行为受限，停止本轮埋点（改天/换 IP 再试）")
-                                break
-                    nap_human(1.6)
-                elif self._is_trigger(task):
-                    av = (task.get("actionConfig") or {}).get("actionValue") or {}
-                    total = int(av.get("finalStageCount") or 1)
-                    done = int((task.get("stage") or {}).get("count") or 0)
-                    need = min(max(0, total - done), self.task_times)
-                    self._log(f"👆 点击[{title}] {av.get('scenceCode')} 需{total}次/已{done}次/补{need}次")
-                    for i in range(need):
-                        r = self.report_trigger(task)
-                        if not r["ok"]:
-                            self._log(f"   ⚠ 触发 {i + 1}/{need}：{str(r['msg'])[:50]}")
-                            break
-                        nap_human(2.2)
-            except Exception as exc:                            # noqa: BLE001
-                self._log(f"⚠ 埋点异常[{title}]：{exc}")
+        self.report_progress(tasks)
 
         # 第二轮：重新查询 + 领奖
         try:
@@ -1406,7 +1422,19 @@ class ElmAccount:
         except Exception as exc:                                # noqa: BLE001
             self._log(f"❌ 重新查询异常：{exc}")
             tasks2 = tasks
-        got, ok_cnt = [], 0
+        if not tasks and tasks2:
+            # 首轮被风控拦下、次轮才拿到列表：补做埋点后必须重查，
+            # 否则领奖阶段看到的仍是「未完成」，任务照样白跑。
+            self._log("🔁 首轮未拿到任务，改用第二轮列表补做埋点")
+            self.report_progress(tasks2)
+            try:
+                tasks2 = self.query_tasks(mission_collection_id)
+            except Exception as exc:                            # noqa: BLE001
+                self._log(f"⚠ 补埋点后重查异常：{exc}")
+        got, ok_cnt, blocked_tasks = [], 0, []
+        if HUMAN:                                   # 领奖顺序也打乱，避免固定节奏
+            random.shuffle(tasks2)
+        strikes = 0                                 # 连续被风控校验拦截的次数
         for task in tasks2:
             if self.risk_flagged:                # 领奖途中被标记 -> 立刻收手
                 self._log("🚫 已被风控标记，中止剩余领奖")
@@ -1415,19 +1443,75 @@ class ElmAccount:
             try:
                 r = self.receive_prize(task)
                 if r.get("ok"):
+                    strikes = 0
                     ok_cnt += 1
                     s = self.prize_summary(r.get("data") or {})
                     got.append(s or title)
                     self._log(f"🎁 领奖[{title}] 成功{s and '：' + s}")
+                    nap_human(1.8)
                 elif r.get("skip"):
-                    pass
-                elif DEBUG:
-                    self._log(f"⚠ 领奖[{title}]：{str(r.get('msg'))[:60]}")
-                nap_human(1.8)
+                    nap_human(1.8)
+                elif "USER_VALIDATE" in str(r.get("msg")):
+                    # 领奖接口被 mtop 风控校验拦下（家庭 IP 也会偶发）：
+                    # 被拦后拉长间隔，别连着撞；连续 3 次就收手，等补领窗口。
+                    blocked_tasks.append(task)
+                    strikes += 1
+                    self._log(f"⏳ 领奖[{title}] 被风控校验拦截（连续 {strikes} 次），稍后补领")
+                    if strikes >= 3:
+                        self._log("⛔ 连续 3 次领奖被校验拦截，暂停本轮领奖")
+                        break
+                    nap_human(6.0 + strikes * 4)
+                else:
+                    strikes = 0
+                    if DEBUG:
+                        self._log(f"⚠ 领奖[{title}]：{str(r.get('msg'))[:60]}")
+                    nap_human(1.8)
             except Exception as exc:                            # noqa: BLE001
                 self._log(f"⚠ 领奖异常[{title}]：{exc}")
-        self.result["任务"] = (f"✅ 领到 {ok_cnt} 份：{'、'.join(got[:5])}" if got
-                           else f"➖ 无可领（{len(tasks2)} 个任务）")
+
+        # 补领：风控校验窗口通常 1~3 分钟，分两轮等，避免一次等待不够
+        pending = blocked_tasks
+        left = len(pending)
+        if pending and not self.risk_flagged:
+            for round_no, wait in enumerate((45 + random.uniform(0, 25),
+                                             95 + random.uniform(0, 30)), 1):
+                if not pending or self.risk_flagged:
+                    break
+                self._log(f"⏳ {len(pending)} 个奖励被风控校验拦截，"
+                          f"等待 {wait:.0f} 秒后补领（第 {round_no} 轮）")
+                time.sleep(wait)
+                try:
+                    fresh = self.query_tasks(mission_collection_id)
+                except Exception as exc:                        # noqa: BLE001
+                    self._log(f"⚠ 补领前查询异常：{exc}，沿用旧列表")
+                    fresh = pending
+                if not fresh:                   # 查询又失败（空列表）-> 沿用旧列表
+                    fresh = pending
+                pending = []
+                for task in fresh:
+                    if self.risk_flagged or self.reward_stage_index(task) < 0:
+                        continue
+                    title = self.task_title(task)
+                    try:
+                        r = self.receive_prize(task)
+                        if r.get("ok"):
+                            ok_cnt += 1
+                            s = self.prize_summary(r.get("data") or {})
+                            got.append(s or title)
+                            self._log(f"🎁 补领[{title}] 成功{s and '：' + s}")
+                        elif "USER_VALIDATE" in str(r.get("msg")):
+                            pending.append(task)
+                            self._log(f"⚠ 补领[{title}] 仍被风控拦截")
+                        nap_human(2.4)
+                    except Exception as exc:                    # noqa: BLE001
+                        self._log(f"⚠ 补领异常[{title}]：{exc}")
+            left = len(pending)
+
+        summary = (f"✅ 领到 {ok_cnt} 份：{'、'.join(got[:5])}" if got
+                   else f"➖ 无可领（{len(tasks2)} 个任务）")
+        if left:
+            summary += f"；仍有 {left} 个任务未领取奖励，请手动领取"
+        self.result["任务"] = summary
         return self.finish()
 
     def finish(self, brief: bool = False) -> dict:
