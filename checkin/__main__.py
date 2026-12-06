@@ -116,7 +116,8 @@ def main(argv: list[str] | None = None) -> int:
         if result.ran and result.ok == 0 and result.failed > 0:
             exit_code = 1
 
-    if not args.dry_run:
+    # 只读查询（--query）不推送每日汇总；显式 --push 时除外
+    if not args.dry_run and (not args.query or args.push):
         push.push_daily(results, force=args.push)
     return exit_code
 
