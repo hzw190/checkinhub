@@ -23,10 +23,10 @@ FREE_LISTEN_ROUNDS = max(0, min(60, (FREE_LISTEN_TARGET + 29) // 30))
 FREE_LISTEN_INTERVAL = max(0, int(env("NETEASE_FREE_LISTEN_INTERVAL", "15") or 15))
 FREE_LISTEN_AD_TYPE = '["400002_0"]'
 FREE_LISTEN_STAY_DEFAULT = 6
-# 云贝任务（听歌时长兑云贝等）：默认开启，只领名称含关键词且已完成的任务。
-# 关键词设成空字符串表示领取所有已完成任务。
+# 云贝任务（听歌时长兑云贝等）：默认开启，领取所有「已完成」的任务。
+# 设关键词后只领名称含该关键词的任务（例如「听」）。
 YUNBEI_TASK_ENABLED = (env("NETEASE_YUNBEI_TASK", "1") or "1").strip().lower() not in ("0", "false", "off", "no")
-YUNBEI_TASK_KEYWORD = env("NETEASE_YUNBEI_TASK_KEYWORD", "听") or ""
+YUNBEI_TASK_KEYWORD = env("NETEASE_YUNBEI_TASK_KEYWORD", "") or ""
 # 会员任务奖励一键领取；没有会员或没有可领项时接口会返回非 0，按软失败处理。
 VIP_REWARD_ENABLED = (env("NETEASE_VIP_REWARD", "1") or "1").strip().lower() not in ("0", "false", "off", "no")
 # 小众听歌：默认关闭。每首约 150 云贝，单日最多 10 次；实测 35 秒间隔只计
@@ -213,12 +213,15 @@ class NeteaseAccount:
         self.notes.append("云贝签到：%s" % summarize(sign))
 
     def yunbei_tasks(self) -> None:
-        """领取云贝任务里「已完成待领取」的奖励（默认只领名称含关键词的，如听歌）。"""
+        """领取云贝任务里「已完成」的奖励（默认全部，可用关键词缩小范围）。
+
+        注意：/yunbei/tasks/todo 只返回未完成任务，已完成的要从 /yunbei/tasks 里找。
+        """
         if not YUNBEI_TASK_ENABLED:
             return
         payload = self.call(
             "GET",
-            "/yunbei/tasks/todo",
+            "/yunbei/tasks",
             query_cookie=True,
             soft=True,
             label="云贝任务",
@@ -229,21 +232,17 @@ class NeteaseAccount:
             return
         done = [t for t in tasks if isinstance(t, dict) and t.get("completed") and t.get("userTaskId")]
         if not done:
-            names = "、".join(
-                "%s(%s)" % (t.get("taskName") or "?", "已完成" if t.get("completed") else "未完成")
-                for t in tasks[:6]
-            )
-            print("  [账号%d] 云贝任务：%d 个待办（%s），暂无已完成可领取" % (
-                self.index, len(tasks), names), flush=True)
-            self._log_yunbei_stages()
+            print("  [账号%d] 云贝任务：%d 个任务，暂无已完成可领取" % (
+                self.index, len(tasks)), flush=True)
+            self._log_yunbei_stages(tasks)
             self.notes.append("云贝任务：暂无已完成可领取")
             return
         matched = [t for t in done if YUNBEI_TASK_KEYWORD in str(t.get("taskName") or "")]
         if not matched:
             names = "、".join(str(t.get("taskName") or "") for t in done[:6])
-            print("  [账号%d] 云贝任务：可领取 %s，都不含关键词「%s」" % (
+            print("  [账号%d] 云贝任务：已完成 %s，都不含关键词「%s」" % (
                 self.index, names, YUNBEI_TASK_KEYWORD), flush=True)
-            self.notes.append("云贝任务：可领取 %d 个，关键词未匹配" % len(done))
+            self.notes.append("云贝任务：已完成 %d 个，关键词未匹配" % len(done))
             return
         claimed = 0
         points = 0
@@ -284,23 +283,10 @@ class NeteaseAccount:
         if claimed:
             self.notes.append("云贝任务：领取 %d 个 +%d 云贝" % (claimed, points))
         else:
-            self.notes.append("云贝任务：%d 个可领取但都失败" % len(matched))
+            self.notes.append("云贝任务：%d 个已完成但领取失败" % len(matched))
 
-    def _log_yunbei_stages(self) -> None:
-        """把「听歌」类任务的阶梯状态打到日志，方便确认哪些档位已领/可领。"""
-        payload = self.call(
-            "GET",
-            "/yunbei/tasks",
-            query_cookie=True,
-            soft=True,
-            quiet=True,
-            label="云贝任务全量",
-        )
-        tasks = payload.get("data") if isinstance(payload, dict) else None
-        if not isinstance(tasks, list):
-            print("  [账号%d] 云贝全量：返回结构异常（%s）" % (
-                self.index, type(tasks).__name__), flush=True)
-            return
+    def _log_yunbei_stages(self, tasks: list) -> None:
+        """把云贝任务名、完成状态和阶梯状态打到日志，方便确认哪些档位可领。"""
         print("  [账号%d] 云贝全量：%d 个任务" % (self.index, len(tasks)), flush=True)
         for task in tasks:
             if not isinstance(task, dict):
@@ -311,7 +297,7 @@ class NeteaseAccount:
             print("    %s | %s | userTaskId=%s | status=%s | completed=%s" % (
                 name, has, task.get("userTaskId"),
                 task.get("status"), task.get("completed")), flush=True)
-            if YUNBEI_TASK_KEYWORD not in name or not isinstance(stages, list):
+            if not isinstance(stages, list) or not stages:
                 continue
             parts = []
             for stage in stages:
@@ -530,6 +516,13 @@ class NeteaseAccount:
         if FREE_LISTEN_ROUNDS <= 0:
             return
         state = self._free_listen_state()
+        if state:
+            print("  [账号%d] 免费听状态字段：%s" % (
+                self.index, "、".join(sorted(state)[:14])), flush=True)
+            card = state.get("cardContent")
+            if isinstance(card, dict):
+                print("  [账号%d] 免费听 cardContent 字段：%s" % (
+                    self.index, "、".join(sorted(card)[:14])), flush=True)
         if state.get("rightsUpperLimit"):
             print("  [账号%d] 免费听：今日已达上限，跳过" % self.index, flush=True)
             self.notes.append("免费听：今日已达上限")

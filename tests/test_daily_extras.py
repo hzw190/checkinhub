@@ -356,7 +356,7 @@ class NeteaseYunbeiTaskTest(unittest.TestCase):
 
         def fake_call(method, path, **kwargs):
             calls.append((path, kwargs.get("json")))
-            if path == "/yunbei/tasks/todo":
+            if path == "/yunbei/tasks":
                 return {
                     "code": 200,
                     "data": [
@@ -364,7 +364,6 @@ class NeteaseYunbeiTaskTest(unittest.TestCase):
                             "taskName": "听音乐30分钟",
                             "taskPoint": 25,
                             "userTaskId": 111,
-                            "depositCode": 1304,
                             "period": 1,
                             "completed": True,
                         },
@@ -387,7 +386,7 @@ class NeteaseYunbeiTaskTest(unittest.TestCase):
         finish = [c for c in calls if c[0] == "/yunbei/task/finish"]
         self.assertEqual(len(finish), 1)
         self.assertEqual(finish[0][1]["userTaskId"], 111)
-        self.assertEqual(finish[0][1]["depositCode"], 1304)
+        self.assertEqual(finish[0][1]["depositCode"], 0)
         self.assertIn("云贝任务：领取 1 个 +25 云贝", account.notes)
 
     def test_keyword_mismatch_does_not_claim(self):
@@ -404,10 +403,11 @@ class NeteaseYunbeiTaskTest(unittest.TestCase):
             }
 
         account.call = fake_call
-        account.yunbei_tasks()
+        with mock.patch.object(netease, "YUNBEI_TASK_KEYWORD", "听"):
+            account.yunbei_tasks()
 
         self.assertNotIn("/yunbei/task/finish", calls)
-        self.assertIn("云贝任务：可领取 1 个，关键词未匹配", account.notes)
+        self.assertIn("云贝任务：已完成 1 个，关键词未匹配", account.notes)
 
 
 class NeteaseIndieTest(unittest.TestCase):
