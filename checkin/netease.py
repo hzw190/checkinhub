@@ -248,10 +248,6 @@ class NeteaseAccount:
         points = 0
         for task in matched:
             name = str(task.get("taskName") or "")
-            stages = task.get("taskPointDetail")
-            if isinstance(stages, list) and stages:
-                print("  [账号%d] 云贝领取[%s] 阶梯：%s" % (
-                    self.index, name, json.dumps(stages, ensure_ascii=False)[:300]), flush=True)
             body = {
                 "userTaskId": task.get("userTaskId"),
                 "depositCode": task.get("depositCode") or 0,
@@ -521,17 +517,6 @@ class NeteaseAccount:
         if FREE_LISTEN_ROUNDS <= 0:
             return
         state = self._free_listen_state()
-        if state:
-            print("  [账号%d] 免费听状态字段：%s" % (
-                self.index, "、".join(sorted(state)[:14])), flush=True)
-            card = state.get("cardContent")
-            if isinstance(card, dict):
-                print("  [账号%d] 免费听 cardContent 字段：%s" % (
-                    self.index, "、".join(sorted(card)[:14])), flush=True)
-            track = state.get("rightsTrackExtJson")
-            if track:
-                print("  [账号%d] 免费听 rightsTrackExtJson：%s" % (
-                    self.index, str(track)[:300]), flush=True)
         if state.get("rightsUpperLimit"):
             print("  [账号%d] 免费听：今日已达上限，跳过" % self.index, flush=True)
             self.notes.append("免费听：今日已达上限")
