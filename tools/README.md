@@ -119,6 +119,8 @@ WorkBuddy 的凭据不是 Cookie，而是客户端里的 `手机号:AT:RT`。这
 - 有 Python 3（Windows 也可以直接用 PowerShell 版本，系统自带）。
 - 新版客户端（5.6+）会把字段存成 `$wbEncrypted` 信封，脚本会自动解密：调用本机
   WorkBuddy 客户端自己的运行时取密钥，不需要额外安装加密库，也不需要客户端正在运行。
+- 新版客户端（5.x）安装目录根部的 `WorkBuddy.exe` 只是启动器，真正的 Electron 主程序在
+  `versions/<版本>/WorkBuddy-app.exe`。脚本会自动定位它；候选无效时会依次尝试其他安装位置和版本。
 
 ### 用法
 
@@ -132,8 +134,9 @@ python tools/workbuddy-token/get_workbuddy_token.py --json
 # Windows PowerShell（不需要 Python）
 powershell -ExecutionPolicy Bypass -File tools/workbuddy-token/Get-WorkBuddyToken.ps1
 
-# 客户端装在非默认路径时（两个版本都支持）
-python tools/workbuddy-token/get_workbuddy_token.py --exe "E:\Program Files\WorkBuddy\WorkBuddy.exe"
+# 自动查找失败时，可手动指定真正的客户端主程序
+# （新版在安装目录的 versions\<版本>\WorkBuddy-app.exe）
+python tools/workbuddy-token/get_workbuddy_token.py --exe "E:\Program Files\WorkBuddy\versions\5.12.3\WorkBuddy-app.exe"
 ```
 
 把输出的整行 `手机号:AT:RT` 填进 `WORKBUDDY_REFRESH_TOKEN`。

@@ -180,7 +180,20 @@ def _win_candidates():
                         continue
         except OSError:
             continue
-    return out
+    # 新版客户端（5.x）：根目录 WorkBuddy.exe 是 .NET 启动器，不响应
+    # ELECTRON_RUN_AS_NODE；真正的 Electron 主程序在 versions/<ver>/WorkBuddy-app.exe。
+    electron = []
+    for candidate in list(out):
+        versions = os.path.join(os.path.dirname(candidate), "versions")
+        try:
+            names = sorted(os.listdir(versions), key=_version_key, reverse=True)
+        except OSError:
+            continue
+        for name in names:
+            exe = os.path.join(versions, name, "WorkBuddy-app.exe")
+            if os.path.isfile(exe):
+                electron.append(exe)
+    return electron + out
 
 
 def _mac_candidates():
@@ -209,7 +222,19 @@ def _linux_candidates():
     return out
 
 
-def find_client_exe(explicit: str | None = None) -> str | None:
+def _version_key(name: str) -> tuple:
+    """把 5.12.3 这类目录名转成可比较的元组，避免 5.9 排到 5.12 前面。"""
+    parts = re.findall(r"\d+", name)
+    return tuple(int(part) for part in parts) if parts else (0,)
+
+
+def find_client_exes(explicit: str | None = None) -> list[str]:
+    """返回所有看起来可用的客户端可执行文件（去重，按优先级）。
+
+    新版客户端根目录的 WorkBuddy.exe 只是 .NET 启动器，不响应
+    ELECTRON_RUN_AS_NODE；真正的 Electron 在 versions/<ver>/WorkBuddy-app.exe，
+    因此候选里会优先放这些版本目录下的主程序。
+    """
     candidates = []
     if explicit:
         candidates.append(explicit)
@@ -223,11 +248,23 @@ def find_client_exe(explicit: str | None = None) -> str | None:
         candidates += _mac_candidates()
     else:
         candidates += _linux_candidates()
+    seen = set()
+    found = []
     for item in candidates:
         path = _clean(item)
-        if path and os.path.isfile(path):
-            return path
-    return None
+        if not path or not os.path.isfile(path):
+            continue
+        key = os.path.normcase(os.path.abspath(path))
+        if key in seen:
+            continue
+        seen.add(key)
+        found.append(path)
+    return found
+
+
+def find_client_exe(explicit: str | None = None) -> str | None:
+    exes = find_client_exes(explicit)
+    return exes[0] if exes else None
 
 
 def decrypt_fields(fields: dict, exe: str, timeout: int = 20) -> dict:
@@ -309,13 +346,26 @@ def read_session(path: Path, exe: str | None, phone: str | None, timeout: int):
         encrypted[name] = value
 
     if encrypted:
-        client = find_client_exe(exe)
-        if not client:
+        clients = find_client_exes(exe)
+        if not clients:
             raise TokenError(
                 "认证字段是加密的，但找不到 WorkBuddy 客户端。"
                 "请用 --exe 或环境变量 WORKBUDDY_EXE 指定可执行文件后重试"
             )
-        plain = decrypt_fields(encrypted, client, timeout)
+        plain = None
+        errors = []
+        for client in clients:
+            try:
+                plain = decrypt_fields(encrypted, client, timeout)
+                break
+            except TokenError as err:
+                # 旧版启动器/错误安装不会响应 Node 模式，继续尝试下一个候选。
+                errors.append("%s -> %s" % (client, err))
+        if plain is None:
+            raise TokenError(
+                "已找到 %d 个客户端可执行文件，但都无法完成解密：\n%s"
+                % (len(clients), "\n".join(errors[:6]))
+            )
         if "accessToken" in plain:
             access = plain["accessToken"]
         if "refreshToken" in plain:

@@ -123,7 +123,7 @@ try {
 }
 '@
 
-function Find-WorkBuddyExe {
+function Get-WorkBuddyExeCandidates {
     param([string]$Explicit)
 
     $tries = New-Object System.Collections.Generic.List[string]
@@ -132,7 +132,7 @@ function Find-WorkBuddyExe {
         $v = [Environment]::GetEnvironmentVariable($name)
         if ($v) { $tries.Add($v) }
     }
-    $proc = Get-Process -Name WorkBuddy -ErrorAction SilentlyContinue | Where-Object { $_.Path } | Select-Object -First 1
+    $proc = Get-Process -Name WorkBuddy, WorkBuddy-app -ErrorAction SilentlyContinue | Where-Object { $_.Path } | Select-Object -First 1
     if ($proc) { $tries.Add($proc.Path) }
     if ($env:LOCALAPPDATA) {
         $tries.Add((Join-Path $env:LOCALAPPDATA 'Programs\WorkBuddy\WorkBuddy.exe'))
@@ -157,26 +157,55 @@ function Find-WorkBuddyExe {
             }
         }
     }
-    foreach ($p in $tries) {
-        if (-not $p) { continue }
-        $clean = ([string]$p).Trim().Trim('"')
-        if ($clean -and (Test-Path -LiteralPath $clean -PathType Leaf)) {
-            return (Resolve-Path -LiteralPath $clean).Path
+
+    # 新版客户端（5.x）：根目录 WorkBuddy.exe 是 .NET 启动器，不响应
+    # ELECTRON_RUN_AS_NODE；真正的 Electron 主程序在 versions/<ver>/WorkBuddy-app.exe。
+    $electron = New-Object System.Collections.Generic.List[string]
+    foreach ($candidate in $tries) {
+        if (-not $candidate) { continue }
+        $clean = ([string]$candidate).Trim().Trim('"')
+        if (-not $clean) { continue }
+        $dir = [IO.Path]::GetDirectoryName($clean)
+        if (-not $dir) { continue }
+        $versions = Join-Path $dir 'versions'
+        if (-not (Test-Path -LiteralPath $versions -PathType Container)) { continue }
+        $names = Get-ChildItem -LiteralPath $versions -Directory -ErrorAction SilentlyContinue |
+            Sort-Object { try { [version]$_.Name } catch { [version]'0.0' } } -Descending
+        foreach ($v in $names) {
+            $exe = Join-Path $v.FullName 'WorkBuddy-app.exe'
+            if (Test-Path -LiteralPath $exe -PathType Leaf) { $electron.Add($exe) }
         }
     }
-    return $null
+
+    $all = @()
+    $all += $electron.ToArray()
+    $all += $tries.ToArray()
+    $result = New-Object System.Collections.Generic.List[string]
+    $seen = @{}
+    foreach ($p in $all) {
+        if (-not $p) { continue }
+        $clean = ([string]$p).Trim().Trim('"')
+        if (-not $clean -or -not (Test-Path -LiteralPath $clean -PathType Leaf)) { continue }
+        $full = (Resolve-Path -LiteralPath $clean).Path
+        $key = $full.ToLowerInvariant()
+        if (-not $seen.ContainsKey($key)) {
+            $seen[$key] = $true
+            $result.Add($full)
+        }
+    }
+    return $result
 }
 
-if ($encrypted.Count -gt 0) {
-    $exePath = Find-WorkBuddyExe -Explicit $Exe
-    if (-not $exePath) {
-        throw "认证字段是加密的，但找不到 WorkBuddy.exe。请设置环境变量 WORKBUDDY_EXE 指向客户端可执行文件后重试"
-    }
+function Invoke-WorkBuddyDecrypt {
+    param(
+        [string]$ExePath,
+        [string]$Payload,
+        [int]$TimeoutMs
+    )
 
-    $payload = @{ fields = $encrypted } | ConvertTo-Json -Depth 10 -Compress
     $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($decryptScript))
     $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = $exePath
+    $psi.FileName = $ExePath
     $psi.Arguments = '-e "eval(Buffer.from(''' + $encoded + ''',''base64'').toString(''utf8''))"'
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
@@ -191,14 +220,14 @@ if ($encrypted.Count -gt 0) {
     $stderr = ''
     $exitCode = $null
     try {
-        if (-not $process.Start()) { throw "无法启动客户端进程：$exePath" }
+        if (-not $process.Start()) { throw "无法启动客户端进程：$ExePath" }
         $outTask = $process.StandardOutput.ReadToEndAsync()
         $errTask = $process.StandardError.ReadToEndAsync()
-        try { $process.StandardInput.Write($payload) } catch { }
+        try { $process.StandardInput.Write($Payload) } catch { }
         try { $process.StandardInput.Close() } catch { }
         if (-not $process.WaitForExit($TimeoutMs)) {
             try { $process.Kill() } catch { }
-            throw "调用客户端解密超时（${TimeoutMs}ms）：$exePath"
+            throw "调用客户端解密超时（${TimeoutMs}ms）：$ExePath"
         }
         $exitCode = $process.ExitCode
         try { $stdout = $outTask.GetAwaiter().GetResult() } catch { $stdout = '' }
@@ -226,6 +255,30 @@ if ($encrypted.Count -gt 0) {
             'KEY_MISMATCH' { throw "信封 keyId 与本机客户端密钥不匹配；可能认证文件来自另一份安装，或客户端已轮换密钥" }
             default { throw "解密失败：authTag 校验未通过（客户端密钥与认证文件不匹配，或字段被改写）" }
         }
+    }
+    return $reply
+}
+
+if ($encrypted.Count -gt 0) {
+    $candidates = Get-WorkBuddyExeCandidates -Explicit $Exe
+    if (-not $candidates -or $candidates.Count -eq 0) {
+        throw "认证字段是加密的，但找不到 WorkBuddy 客户端。请设置环境变量 WORKBUDDY_EXE 指向客户端可执行文件后重试"
+    }
+
+    $payload = @{ fields = $encrypted } | ConvertTo-Json -Depth 10 -Compress
+    $reply = $null
+    $errors = @()
+    foreach ($exePath in $candidates) {
+        try {
+            $reply = Invoke-WorkBuddyDecrypt -ExePath $exePath -Payload $payload -TimeoutMs $TimeoutMs
+            break
+        } catch {
+            $errors += "$exePath -> $($_.Exception.Message)"
+            $reply = $null
+        }
+    }
+    if (-not $reply) {
+        throw ("已找到 {0} 个客户端可执行文件，但都无法完成解密：`n{1}" -f $candidates.Count, (($errors | Select-Object -First 6) -join "`n"))
     }
     foreach ($p in $reply.result.PSObject.Properties) {
         $plain = [string]$p.Value
