@@ -2,7 +2,7 @@
 
 [![Daily Check-in](https://github.com/hzw190/checkinhub/actions/workflows/daily.yml/badge.svg)](https://github.com/hzw190/checkinhub/actions/workflows/daily.yml)
 
-每天自动签到：**WorkBuddy、百度贴吧、B站、网易云音乐、饿了么幸运星**。
+每天自动签到：**WorkBuddy、百度贴吧、B站、网易云音乐**。
 
 一个仓库、一个 GitHub Actions 工作流就能跑完，不需要服务器，也不需要一直开着电脑。
 
@@ -11,7 +11,7 @@
 - 支持多账号，一行一个账号
 - 带一个浏览器扩展，登录后自动记录 Cookie，不用手动翻开发者工具
 
-如果你在找这些方案，这个项目应该对得上：贴吧自动签到、B站每日任务与粉丝牌点亮、网易云黑胶乐签、云贝签到与听歌打卡、WorkBuddy 积分任务、饿了么幸运星签到，以及「跑在 GitHub Actions 上、不用服务器的多平台签到脚本」。
+如果你在找这些方案，这个项目应该对得上：贴吧自动签到、B站每日任务与粉丝牌点亮、网易云黑胶乐签、云贝签到与听歌打卡、WorkBuddy 积分任务，以及「跑在 GitHub Actions 上、不用服务器的多平台签到脚本」。
 
 ## 写在前面：让 AI 全托管配置
 
@@ -28,9 +28,9 @@
 > 3. 获取凭据：阅读仓库里的 README.md 和 tools/README.md，**帮我安装好浏览器扩展和 WorkBuddy Token 脚本**；安装完成后，告诉我具体怎么用：
 >    - 浏览器扩展：把它加载到我的 Edge / Chrome，告诉我点哪里登录、登录后怎么复制对应站点的凭据；
 >    - WorkBuddy 脚本：帮我准备好运行环境，或直接运行 `tools/workbuddy-token/get_workbuddy_token.py`（Windows 也可以用 `Get-WorkBuddyToken.ps1`），并告诉我需要先在哪个客户端登录；
->    - 最终需要五类凭据：WorkBuddy 的 `手机号:AT:RT`、贴吧 BDUSS、B站 SESSDATA 和 bili_jct、网易云 MUSIC_U 和 __csrf、饿了么幸运星的 Cookie（`SID`、`cookie2` 等）；
+>    - 最终需要四类凭据：WorkBuddy 的 `手机号:AT:RT`、贴吧 BDUSS、B站 SESSDATA 和 bili_jct、网易云 MUSIC_U 和 __csrf；
 >    - 我把结果贴给你，你只负责校验格式并写入 Secrets。
-> 4. 上传 Secrets：用 `gh secret set` 直接写入我的仓库，名称严格使用 `WORKBUDDY_REFRESH_TOKEN`、`TIEBA_BDUSS`、`BILIBILI_ACCOUNTS`、`NETEASE_ACCOUNTS`、`ELEME_COOKIES`；同时建议配置**免费的** Server酱（我会提供 SendKey），写入 `SERVERCHAN_SENDKEY`，用于接收 Cookie/Token 失效提醒。我暂时不用的平台不要填，留空会自动跳过。
+> 4. 上传 Secrets：用 `gh secret set` 直接写入我的仓库，名称严格使用 `WORKBUDDY_REFRESH_TOKEN`、`TIEBA_BDUSS`、`BILIBILI_ACCOUNTS`、`NETEASE_ACCOUNTS`；同时建议配置**免费的** Server酱（我会提供 SendKey），写入 `SERVERCHAN_SENDKEY`，用于接收 Cookie/Token 失效提醒。我暂时不用的平台不要填，留空会自动跳过。
 > 5. 跑通工作流：确认 GitHub 已识别 `.github/workflows/daily.yml`，用 `gh workflow run daily.yml -f platform=all` 触发，轮询到结束，把每个平台的结果读给我；有失败就查日志、修复后重跑，直到全部通过。
 > 6. 确认定时任务：检查工作流已启用，并确认北京时间每天 12:00 会运行一次，跑全部平台并推送微信汇总。
 > 7. 交付清单：最后给我一份清单，包含仓库地址、已写入的 Secret 名称（不要显示值）、最近一次运行结果、下次运行时间。
@@ -51,7 +51,6 @@
 | **百度贴吧** | 用 BDUSS 换 tbs，拉取全部关注贴吧，逐吧签到；失败的 15 秒后刷新 tbs 再重试一轮 |
 | **B站** | 大会员签到、领经验包、领取未领权益、漫画大会员礼包；粉丝牌点亮（只点亮正在直播房间的未点亮勋章）；银瓜子兑换硬币；主站观看心跳上报；分享第一个推荐视频（默认开启，-403 风控则跳过）；首页推荐视频投币（默认最多 5 枚，6 级后停止，按每日 50 经验封顶） |
 | **网易云音乐** | 黑胶乐签；会员任务奖励一键领取；云贝签到；听歌打卡（歌单前 30 首逐首上报，需配歌单 ID）；免费听（先拉广告、停留 6 秒再领，按 `gainFlag` 判定真实结果）；云贝任务（听歌时长兑云贝等，默认领取全部已完成任务）；小众听歌（默认关闭，每账号 5–10 次 × 150 云贝） |
-| **饿了么幸运星** | 首页聚合取余额 → 签到 → 夺宝/抽奖 → 下单免单抽奖 → 答题 → 浏览/点击任务埋点 → 领取任务奖励 → 刷新余额与收益；兑换商城只报告可兑项（默认不消耗幸运星）；设备指纹按账号独占并持久化，带拟人节奏、随机错峰和 405 风控熔断 |
 
 > 没填对应 Secret 的平台会自动跳过；各任务的开关和上限见下方「可选配置」。
 
@@ -75,7 +74,6 @@
 | `TIEBA_BDUSS` | 一行一个 BDUSS | 扩展复制，或手动取 |
 | `BILIBILI_ACCOUNTS` | 一行 `SESSDATA=...; bili_jct=...` | 扩展复制，或手动拼 |
 | `NETEASE_ACCOUNTS` | 一行 Cookie（含 `MUSIC_U`、`__csrf`；可选 `\|歌单ID` 用于听歌打卡） | 扩展复制，或手动拼接 |
-| `ELEME_COOKIES` | 一行一个账号：`备注#cookie` 或裸 Cookie（含 `SID`、`cookie2`、`unb`） | 扩展「淘宝闪购」卡片复制，或手动拼接 |
 
 具体怎么取，见下面的「获取凭据」，完整教程在 **[tools/README.md](tools/README.md)**。
 
@@ -94,16 +92,12 @@
 
 ### 方式一：浏览器扩展（推荐）
 
-![CheckinHub 扩展界面：五个站点卡片，带登录、复制、清空按钮](docs/extension-popup.png)
-
 1. 打开 `edge://extensions`（Chrome 为 `chrome://extensions`），开启「开发者模式」。
 2. 点「加载已解压的扩展程序」，选择本仓库的 `tools/extension/` 文件夹。
 3. 点扩展图标，点某站的「登录」，在打开的官网里完成登录。
 4. 卡片显示「已记录 1 个」后，点「复制」或「复制全部」。
 
 安装步骤、复制格式、排查方法都在 **[tools/README.md](tools/README.md)**。
-
-> 扩展的「淘宝闪购」卡片：点「登录」会打开 `h5.ele.me`，用淘宝或饿了么账号登录后，卡片会记录 `SID`、`cookie2`、`unb` 等字段。点「复制」得到完整 Cookie，直接填进 `ELEME_COOKIES`（多账号一行一个，可写成 `备注#cookie`）。
 
 ### 方式二：手动从开发者工具复制
 
@@ -123,7 +117,6 @@
 | B站 | `SESSDATA`、`bili_jct` | `SESSDATA=值; bili_jct=值`（也支持 `值\|值`） |
 | 网易云 | `MUSIC_U`、`__csrf` | `MUSIC_U=值; __csrf=值` |
 | 贴吧 | `BDUSS` | 只填值，不要带 `BDUSS=` |
-| 饿了么幸运星 | `SID`、`cookie2`、`unb`、`_m_h5_tk` 等 | 整段 Cookie，粘贴为一行；多账号换行，可写 `备注#cookie` |
 
 每个值是做什么的：
 
@@ -132,9 +125,6 @@
 - **MUSIC_U**：网易云登录凭证（HttpOnly），网页 JS 读不到，只能在开发者工具里看。
 - **__csrf**：网易云 CSRF 令牌，签到、领奖等写接口需要。
 - **BDUSS**：百度账号登录凭证（HttpOnly），贴吧签到必需；值中间可能带 `~`，是值的一部分，不要删。
-- **SID / cookie2 / unb**：饿了么/淘宝登录凭证。幸运星脚本会自动申领 `_m_h5_tk`，所以 App 端 Cookie 通常也能用；如果写接口一直失败，改用 `tb.ele.me` H5 端抓到的完整 Cookie。
-
-> **饿了么幸运星建议本地部署。** 幸运星的任务查询接口对出口 IP 很敏感，GitHub Actions 用的是 Azure 机房 IP，容易被 `FAIL_SYS_USER_VALIDATE`（人机校验）或 `405::行为受限` 拦住：签到可能成功，但任务列表拿不到，任务奖励会直接空跑。它也是唯一需要和手机保持同一设备环境的平台。建议把幸运星放本机跑（家宽 IP + Windows 计划任务），Actions 只做兜底或不再跑 eleme；本机用法见「[本地运行](#本地运行)」。
 
 > 如果 Application 面板里找不到，也可以切到 **Network（网络）**，刷新页面后点第一条请求，在 `Request Headers` 的 `Cookie:` 里复制整行。
 
@@ -151,7 +141,7 @@ python tools/workbuddy-token/get_workbuddy_token.py
 
 | 名称 | 作用 | 不填会怎样 |
 | --- | --- | --- |
-| `STATE_REPO` | 公开仓库需要：独立的私有状态仓库，保存 WorkBuddy 轮换后的 Token、幸运星设备指纹和执行状态 | 私有仓库会直接写回本仓库；公开仓库则不保存（幸运星每天可能重复跑一次） |
+| `STATE_REPO` | 公开仓库需要：独立的私有状态仓库，保存 WorkBuddy 轮换后的 Token | 私有仓库会直接写回本仓库；公开仓库则不保存 |
 | `STATE_REPO_TOKEN` | 对 `STATE_REPO` 有 Contents 读写权限的 fine-grained PAT | 同上 |
 | `NETEASE_API_BASE` | 自己的网易云 API 实例地址 | 工作流会临时启动一个，跑完销毁 |
 | `NETEASE_VIP_REWARD` | 设 `0` 关闭会员任务奖励一键领取（默认开启） | 默认开启 |
@@ -163,14 +153,9 @@ python tools/workbuddy-token/get_workbuddy_token.py
 | `NETEASE_INDIE_LISTEN_TIMES` | 每账号每天完成次数（0–10） | 5 次 |
 | `NETEASE_INDIE_LISTEN_INTERVAL` | 两次听歌之间的冷却秒数 | 180 秒 |
 | `BILIBILI_SHARE` | 设 `0` 关闭视频分享（默认开启；命中 -403 风控会自动跳过） | 默认开启 |
-| `ELM_OFFSET_MAX` | 幸运星启动前的随机错峰秒数 | `0`（CI 不等待） |
-| `ELM_EXCHANGE` | 设 `1` 允许自动兑换商城（**会消耗幸运星**） | `0`，只报告可兑项 |
-| `ELM_EXCHANGE_MAX` | 每次最多兑换几件 | `1` |
-| `ELM_FORCE` | 设 `1` 忽略「当天已成功」的每日锁 | `0`，同一天不重复请求 |
-| `ELM_RESET_DEVICE` | 设 `1` 重置该账号的设备指纹（出现行为受限时试） | 否 |
 | `SERVERCHAN_SENDKEY` | Server酱 SendKey（**免费**，每天 5 条额度），用于微信推送每日汇总和失效提醒 | 收不到推送，Cookie/Token 失效时无法及时知道 |
 
-> `BILIBILI_SHARE`、`NETEASE_VIP_REWARD`、免费听/云贝任务/小众听歌的配置和 `ELM_*` 都是仓库 **Variables**（`Settings → Secrets and variables → Actions → Variables`），不是 Secrets。
+> `BILIBILI_SHARE`、`NETEASE_VIP_REWARD`、免费听/云贝任务/小众听歌的配置都是仓库 **Variables**（`Settings → Secrets and variables → Actions → Variables`），不是 Secrets。
 
 WorkBuddy 每次运行都会换一个新的 refresh token：
 
@@ -179,8 +164,6 @@ WorkBuddy 每次运行都会换一个新的 refresh token：
   1. 新建一个 Private 仓库，比如 `checkinhub-state`。
   2. 创建一个 fine-grained PAT，只授权这个仓库，权限选 **Contents: Read and write**。
   3. 在本仓库添加 `STATE_REPO`（填 `用户名/仓库名`）和 `STATE_REPO_TOKEN`（填 PAT）。
-
-幸运星的设备指纹（`lucky_devices.json`）和每日执行状态（`lucky_state.json`）也写进同一个状态仓库：同一账号跨天保持同一台设备，每日锁用它判断当天是否已经跑过；没有状态仓库时这两个文件不会保存（公开仓库），影响只是每天可能重复执行一次。
 
 ### 小众听歌任务（默认关闭）
 
@@ -285,16 +268,6 @@ B站的分享视频默认开启，但 `share/add` 对非浏览器调用普遍返
 - 账号1：免费听：成功 2 次 +30 分钟（剩余 3141 分钟）
 - 账号1：云贝任务：领取 1 个 +25 云贝
 
-### 饿了么幸运星
-
-- 账号1：余额：5600 → 5680 星
-- 账号1：签到：成功（今日已签）
-- 账号1：夺宝：成功（已抽 1 次）
-- 账号1：任务：成功（领到 3 份：20 星、10 星、5 星）
-- 账号1：兑换：可兑 1 元支付红包（未开启自动兑）
-- 账号1：资产：今日 +80
-- 账号1：免单抽：成功（奖励）
-
 由 CheckinHub 自动发送
 ```
 
@@ -304,7 +277,6 @@ B站的分享视频默认开启，但 `share/add` 对非浏览器调用普遍返
 ### 需要处理
 
 1. B站 账号2：SESSDATA 或 bili_jct 已失效，请重新登录后更新 Secret
-2. 饿了么幸运星 账号1（xxx）：Cookie 失效，请重新登录后更新 ELEME_COOKIES
 ```
 
 各平台任务项和收益都来自当次运行的实际结果；当天已经完成或触发上限的任务会显示 `+0`、`已跳过` 或 `已签`，不会隐藏。Actions 日志末尾的「汇总」也会逐条打印同样的详情，即使 Server酱没配置或推送失败，也能在日志里看到。
@@ -321,11 +293,10 @@ SERVERCHAN_SENDKEY=你的SendKey CHECKIN_PUSH=1 python -m checkin all
 
 - 每天只跑一次：北京时间 **12:00**（UTC 04:00），全部平台一起跑并推送当日汇总。
 - WorkBuddy 的「夜猫子」只在 23:00–08:00 计数，中午这次会跳过；「旅行」也需要早上出发，中午可能领不到礼物。想拿满这两个任务，可以在本机早上补跑一次 `python -m checkin workbuddy`。
-- 也可以在 Actions 页面手动运行，并选择只跑某一个平台；手动选 `all` 会跑全部，幸运星受每日锁保护，需要重跑就设 `ELM_FORCE=1`。
-- GitHub 的 `schedule` 在整点和高负载时可能延迟（实测有延迟数小时的情况）。对时间敏感、或容易被机房 IP 风控的任务（尤其是饿了么幸运星），建议放本机跑，Actions 只做兜底。
+- 也可以在 Actions 页面手动运行，并选择只跑某一个平台；手动选 `all` 会跑全部。
+- GitHub 的 `schedule` 在整点和高负载时可能延迟（实测有延迟数小时的情况）。对时间敏感的任务，建议放本机跑，Actions 只做兜底。
 - 网易云用到的加密服务只在运行期间临时启动，跑完即销毁，Cookie 不会离开 GitHub；npm 包会缓存到 `~/.npm/_npx`，启动失败自动重启一次，接口偶发 502/503/504 会退避重试一次。
 - 开启小众听歌后，12:00 的运行会明显变长（5 次约 18 分钟/账号，10 次约 35 分钟/账号）；工作流超时已设为 90 分钟，该任务默认关闭。
-- 幸运星在 CI 里默认不做随机错峰（`ELM_OFFSET_MAX=0`）；本机直接跑时默认会随机等 0–15 分钟，想立即跑也把它设为 `0`。
 - 如果仓库 60 天没有任何提交，GitHub 可能暂停定时任务；去 Actions 页面点一次 `Enable` 即可恢复。
 
 ## 本地运行
@@ -338,8 +309,7 @@ set -a; source .env; set +a  # Windows Git Bash / Linux / macOS
 python -m checkin --list     # 只看配置状态
 python -m checkin all        # 全部平台
 python -m checkin tieba      # 只跑单个平台
-python -m checkin eleme      # 只跑饿了么幸运星
-python -m checkin --dry-run  # 只读，不发写请求（幸运星只解析账号）
+python -m checkin --dry-run  # 只读，不发写请求
 python -m checkin --query    # 只查 WorkBuddy 积分/成长
 python -m checkin --refresh  # 只刷新 WorkBuddy Token
 python -m unittest discover -s tests
@@ -362,11 +332,6 @@ python -m unittest discover -s tests
 | 免费听一直「没有可用广告」 | Actions 机房 IP 通常拿不到网易的激励广告，属于正常现象；脚本会直接停止。想领免费听时长建议在本机（家宽 IP）跑 |
 | 云贝任务没有领到 | 默认领取 `/yunbei/tasks` 里所有 `completed=true` 的任务，日志会打印任务名、状态和阶梯档位。免费听页面的「今日听歌可得 180 云贝」阶梯任务目前不在该接口里，脚本暂时领不到 |
 | 小众听歌只计了部分/没到账 | 服务端有冷却：两次听歌至少间隔约 180 秒；35 秒间隔会大量漏计。把 `NETEASE_INDIE_LISTEN_INTERVAL` 设为 180、次数降到 5 更稳 |
-| 幸运星提示「缺少 _m_h5_tk 且申领失败」 | Cookie 过期或形态不对：重新用扩展复制；仍失败就从 `tb.ele.me` H5 端抓完整 Cookie |
-| 幸运星任务查询报 `FAIL_SYS_USER_VALIDATE` | 机房 IP 触发人机校验，任务列表拿不到，当天任务会空跑。脚本会重试一次，但 Actions 出口 IP 仍可能被拦；建议把幸运星改到本机跑 |
-| 幸运星日志出现 `405::行为受限` | UA/设备被风控：脚本会自动停手。隔天再跑，或把 `ELM_RESET_DEVICE` 设为 `1` 换设备指纹；不要一天内反复重试 |
-| 幸运星提示「今日已执行，跳过」 | 每日锁生效；要强制重跑，在 Variables 里临时设 `ELM_FORCE=1`（跑完记得改回 `0`） |
-| 幸运星余额/任务结果没进每日推送 | 需要状态仓库：公开仓库请配置 `STATE_REPO` + `STATE_REPO_TOKEN`，否则 `lucky_state.json` 不会保存 |
 | WorkBuddy 续期失败 | RT 失效了，重新运行 Token 脚本并更新 Secret |
 | 扩展一直显示「未检测到登录」 | 确认登录的是同一个浏览器配置文件；到扩展详情里允许该站点的网站访问权限 |
 | 没有收到 Server酱推送 | 确认 `SERVERCHAN_SENDKEY` 已填写；推送只在每天 12:00 的运行和手动运行时发送 |
@@ -382,14 +347,13 @@ checkin/                    签到主程序（Python）
   tieba.py
   bilibili.py
   netease.py
-  eleme.py                  饿了么幸运星（mtop / 设备指纹 / 风控熔断）
   push.py                   Server酱每日汇总推送
 .github/workflows/daily.yml 唯一的定时工作流
 tools/                      获取凭据的工具
-  extension/                浏览器扩展：登录后自动记录 Cookie（含淘宝闪购）
+  extension/                浏览器扩展：登录后自动记录 Cookie
   workbuddy-token/          WorkBuddy Token 提取脚本（Python / PowerShell）
   README.md                 扩展与脚本的完整教程
-state/                      本地运行或私有仓库工作流生成的状态（Token、幸运星设备、每日锁；公开仓库不提交）
+state/                      本地运行或私有仓库工作流生成的状态（Token；公开仓库不提交）
 tests/                      单元测试
 ```
 
@@ -409,14 +373,8 @@ tests/                      单元测试
 - 网易云听歌打卡：`/scrobble/v1` 连续失败时熔断并回退到旧 `/scrobble` 接口，失败日志会带上 502 的真实异常。
 - 网易云免费听：改为「拉广告 → 停留 → 带 `reqUid` 领取」，按 `gainFlag` 判定真实结果，首次失败即停，汇总按实际 `gainRightsDuration` 统计。
 - 网易云云贝任务：新增已完成任务领取（`/yunbei/tasks` + `/yunbei/task/finish`），默认领取全部已完成任务。
-- 饿了么幸运星：README 增加「建议本地部署」说明（Actions 机房 IP 容易被风控）。
-
-### 2026-12-04
-
-- 饿了么幸运星：修复风控校验导致任务空跑、奖励漏领的问题，自动重试与补领，未领到的在汇总末尾提示。
 
 ### 2026-12-03
 
 - WorkBuddy：Token 获取与续期适配新版客户端，支持解密新版客户端 Token。
-- 新增饿了么「幸运星」任务：使用淘宝闪购 Cookie，自动完成签到、任务、夺宝、免单抽与奖励领取。
 

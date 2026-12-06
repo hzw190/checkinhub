@@ -12,12 +12,10 @@ on:
           - tieba
           - bilibili
           - netease
-          - eleme
         default: all
   schedule:
     # 每天只跑一次：UTC 04:00 = 北京 12:00，全部平台一起跑并推送汇总。
-    # 注意：GitHub 的 cron 在整点/高负载时可能延迟数小时；饿了么幸运星对时间和
-    # 出口 IP 都敏感，建议在本机部署（见 README「饿了么幸运星」）。
+    # 注意：GitHub 的 cron 在整点/高负载时可能延迟数小时。
     - cron: "0 4 * * *"
 
 permissions:
@@ -41,10 +39,6 @@ jobs:
       BILIBILI_ACCOUNTS: ${{ secrets.BILIBILI_ACCOUNTS }}
       NETEASE_ACCOUNTS: ${{ secrets.NETEASE_ACCOUNTS }}
       NETEASE_API_BASE: ${{ secrets.NETEASE_API_BASE }}
-      # 饿了么幸运星：每行一个账号，格式「备注#cookie」或裸 Cookie；
-      # 用浏览器扩展的「淘宝闪购」卡片复制。ELM_COOKIE 是兼容旧配置的别名。
-      ELEME_COOKIES: ${{ secrets.ELEME_COOKIES }}
-      ELM_COOKIE: ${{ secrets.ELM_COOKIE }}
       # 小众听歌默认关闭。要开启时在仓库 Variables 里设 NETEASE_INDIE_LISTEN=1，
       # 不需要改工作流。可选：NETEASE_INDIE_LISTEN_TIMES（默认 5）、
       # NETEASE_INDIE_LISTEN_INTERVAL（默认 180 秒）。
@@ -54,15 +48,6 @@ jobs:
       NETEASE_FREE_LISTEN_MINUTES: ${{ vars.NETEASE_FREE_LISTEN_MINUTES || '1440' }}
       NETEASE_VIP_REWARD: ${{ vars.NETEASE_VIP_REWARD || '1' }}
       BILIBILI_SHARE: ${{ vars.BILIBILI_SHARE || '1' }}
-      # 幸运星可选配置（仓库 Variables）：
-      #   ELM_OFFSET_MAX  随机错峰秒数，CI 默认 0（不等待）
-      #   ELM_EXCHANGE    设 1 才自动兑换商城（会消耗幸运星）
-      #   ELM_EXCHANGE_MAX 每次最多兑几件
-      #   ELM_FORCE       设 1 忽略「当天已成功」的每日锁
-      ELM_OFFSET_MAX: ${{ vars.ELM_OFFSET_MAX || '0' }}
-      ELM_EXCHANGE: ${{ vars.ELM_EXCHANGE || '0' }}
-      ELM_EXCHANGE_MAX: ${{ vars.ELM_EXCHANGE_MAX || '1' }}
-      ELM_FORCE: ${{ vars.ELM_FORCE || '0' }}
       STATE_REPO: ${{ secrets.STATE_REPO }}
       STATE_REPO_TOKEN: ${{ secrets.STATE_REPO_TOKEN }}
       SERVERCHAN_SENDKEY: ${{ secrets.SERVERCHAN_SENDKEY }}
@@ -141,7 +126,7 @@ jobs:
           REPO_PRIVATE: ${{ github.event.repository.private }}
         run: |
           rm -f api-enhanced.log
-          STATE_FILES="workbuddy_tokens.json lucky_devices.json lucky_state.json"
+          STATE_FILES="workbuddy_tokens.json"
           if [ "$STATE_KIND" = "repo" ]; then
             if [ ! -d .state/.git ]; then
               echo "状态仓库不可用，跳过状态保存"

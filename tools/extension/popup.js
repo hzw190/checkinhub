@@ -28,21 +28,11 @@ const SITES = {
     },
     copyLabel: "TIEBA_BDUSS",
   },
-  taobao: {
-    label: "淘宝闪购",
-    login: "https://h5.ele.me/",
-    format(data) {
-      return Object.entries(data)
-        .map(([name, value]) => `${name}=${value}`)
-        .join("; ");
-    },
-    copyLabel: "ELEME_COOKIES",
-  },
 };
 
 const DEFAULTS = {
   settings: { playlistId: "" },
-  accounts: { bilibili: [], netease: [], tieba: [], taobao: [] },
+  accounts: { bilibili: [], netease: [], tieba: [] },
 };
 
 let state = DEFAULTS;
@@ -102,15 +92,6 @@ function render() {
     dot.classList.toggle("on", accounts.length > 0);
     if (!accounts.length) {
       stateText.textContent = "未检测到登录";
-    } else if (siteKey === "taobao") {
-      const data = (accounts[0] && accounts[0].data) || {};
-      if (!data.SID) {
-        stateText.textContent = `已记录 ${accounts.length} 个 · 缺 SID`;
-      } else if (!data.cookie2) {
-        stateText.textContent = `已记录 ${accounts.length} 个 · 缺 cookie2`;
-      } else {
-        stateText.textContent = `已记录 ${accounts.length} 个`;
-      }
     } else {
       stateText.textContent = `已记录 ${accounts.length} 个`;
     }
@@ -179,7 +160,7 @@ function bindEvents() {
 
   document.getElementById("clear").addEventListener("click", async () => {
     if (!confirm("清空所有已记录的 Cookie？")) return;
-    state.accounts = { bilibili: [], netease: [], tieba: [], taobao: [] };
+    state.accounts = { bilibili: [], netease: [], tieba: [] };
     await saveState();
     render();
     setStatus("已清空");

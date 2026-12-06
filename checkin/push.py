@@ -21,7 +21,6 @@ PLATFORM_NAMES = {
     "tieba": "百度贴吧",
     "bilibili": "B站",
     "netease": "网易云音乐",
-    "eleme": "饿了么幸运星",
 }
 
 
@@ -68,11 +67,11 @@ def build_summary(results: list[Result], now: datetime | None = None) -> tuple[s
             for detail in result.details:
                 lines.append("- %s" % detail)
             if result.failed and not result.warnings:
-                lines.append("- 有 %d 项失败，详见 Actions 日志" % result.failed)
+                lines.append("- 有 %d 项失败，详见运行日志" % result.failed)
         elif result.failed:
             lines.append(
                 "- 有 %d 项失败，%s"
-                % (result.failed, "见上方需要处理" if result.warnings else "详见 Actions 日志")
+                % (result.failed, "见上方需要处理" if result.warnings else "详见运行日志")
             )
         else:
             lines.append("- 已完成")

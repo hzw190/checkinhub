@@ -4,7 +4,7 @@
 
 | 工具 | 用途 | 能拿到 |
 | --- | --- | --- |
-| [`extension/`](extension/) | 浏览器扩展，登录后自动记下 Cookie | B站、网易云、贴吧、淘宝闪购 |
+| [`extension/`](extension/) | 浏览器扩展，登录后自动记下 Cookie | B站、网易云、贴吧 |
 | [`workbuddy-token/`](workbuddy-token/) | 本机脚本，读取 WorkBuddy 客户端登录信息 | `手机号:AT:RT` |
 
 这些工具都只在本机工作：扩展不发起网络请求，脚本只读本机文件，都不会上传任何东西。
@@ -12,8 +12,6 @@
 ---
 
 ## 一、浏览器扩展（推荐）
-
-![CheckinHub 扩展界面：五个站点卡片，带登录、复制、清空按钮](../docs/extension-popup.png)
 
 ### 安装
 
@@ -31,22 +29,13 @@
 
 1. **登录**：点扩展图标 → 点某一站的「登录」（点图标或名字也可以）→ 浏览器打开对应官网 → 完成登录。
 2. **确认记录**：回到扩展，卡片上出现绿点和「已记录 1 个」，说明 Cookie 已经存下来了。
-3. **复制**：点该站右侧「复制」，或点底部「复制全部」；各站内容分别填到 GitHub Secrets 的 `BILIBILI_ACCOUNTS`、`NETEASE_ACCOUNTS`、`TIEBA_BDUSS`、`ELEME_COOKIES`。
+3. **复制**：点该站右侧「复制」，或点底部「复制全部」；各站内容分别填到 GitHub Secrets 的 `BILIBILI_ACCOUNTS`、`NETEASE_ACCOUNTS`、`TIEBA_BDUSS`。
 
 | 站点 | 打开的官网 | 登录后需要的字段 |
 | --- | --- | --- |
 | B站 | `bilibili.com` | `SESSDATA`、`bili_jct` |
 | 网易云 | `music.163.com` | `MUSIC_U`、`__csrf`（整段 Cookie） |
 | 贴吧 | `tieba.baidu.com` | `BDUSS` |
-| 淘宝闪购 | `h5.ele.me` | `SID`、`cookie2`（淘宝或饿了么账号登录都可以） |
-
-**淘宝闪购卡片**：点「登录」直接打开 `h5.ele.me`，用淘宝或饿了么账号登录。卡片必须同时有 `SID` 和 `cookie2` 才算记录完成；缺任意一个会显示「缺 SID」或「缺 cookie2」。「复制」得到的是：
-
-```text
-SID=...; cookie2=...; unb=...; _tb_token_=...; ...
-```
-
-这份 Cookie 直接填到 `ELEME_COOKIES`（一行一个账号，可写 `备注#cookie`）。幸运星脚本会自动申领 `_m_h5_tk`，所以扩展拿到的 App 形态 Cookie 通常也能用；如果写接口一直失败，改用 `tb.ele.me` H5 端抓到的完整 Cookie。
 
 ### 复制出来的格式
 
@@ -59,9 +48,6 @@ MUSIC_U=xxxx; __csrf=yyyy; ...
 
 === TIEBA_BDUSS ===
 xxxx
-
-=== ELEME_COOKIES ===
-SID=xxxx; cookie2=xxxx; unb=xxxx; _tb_token_=xxxx; ...
 ```
 
 复制全部时会带 `=== 名字 ===` 这样的分隔行。往 GitHub 里填的时候，只粘对应那段下面的内容，分隔行不要粘。
@@ -84,7 +70,7 @@ SID=xxxx; cookie2=xxxx; unb=xxxx; _tb_token_=xxxx; ...
 
 ### 安全
 
-- 扩展只申请 `cookies`、`storage`、`tabs` 三个权限，不联网、不上传数据；淘宝卡片只读取 `taobao.com` / `tmall.com` / `ele.me` / `eleme.hk` 的 Cookie。
+- 扩展只申请 `cookies`、`storage`、`tabs` 三个权限，不联网、不上传数据。
 - 复制出来的内容等于账号的登录凭证，不要发到群里，也不要提交到代码仓库。
 - 不想用了：点「清空记录」，或在扩展管理页移除。
 
@@ -110,7 +96,6 @@ SID=xxxx; cookie2=xxxx; unb=xxxx; _tb_token_=xxxx; ...
 | B站 | `SESSDATA`、`bili_jct` | `SESSDATA=值; bili_jct=值`（也支持 `值\|值`） |
 | 网易云 | `MUSIC_U`、`__csrf` | `MUSIC_U=值; __csrf=值` |
 | 贴吧 | `BDUSS` | 只填值，不要带 `BDUSS=` |
-| 饿了么幸运星 | `SID`、`cookie2`、`unb`、`_m_h5_tk` 等 | 整段 Cookie 一行；多账号换行，可写 `备注#cookie` |
 
 每个值是做什么的：
 
@@ -119,7 +104,6 @@ SID=xxxx; cookie2=xxxx; unb=xxxx; _tb_token_=xxxx; ...
 - **MUSIC_U**：网易云登录凭证（HttpOnly），`document.cookie` 读不到。
 - **__csrf**：网易云 CSRF 令牌，签到、领奖等写接口需要。
 - **BDUSS**：百度账号登录凭证（HttpOnly），贴吧签到必需；中间可能带 `~`，不要删。
-- **SID / cookie2 / unb**：饿了么/淘宝登录凭证。幸运星脚本会自动申领 `_m_h5_tk`；如果写接口持续 405，改用 `tb.ele.me` H5 端 Cookie。
 
 > 如果 Application 面板里没有对应站点，先在网页上刷新一次；仍然找不到，就改用 **Network（网络）** 面板，刷新后从请求头的 `Cookie:` 里复制整行。
 
@@ -181,6 +165,5 @@ python tools/workbuddy-token/get_workbuddy_token.py --exe "E:\Program Files\Work
 | 贴吧 | `TIEBA_BDUSS` | 扩展「复制」，或手动取 `BDUSS` |
 | B站 | `BILIBILI_ACCOUNTS` | 扩展「复制」，或手动拼 `SESSDATA=...; bili_jct=...` |
 | 网易云 | `NETEASE_ACCOUNTS` | 扩展「复制」，或手动拼接 `MUSIC_U` 与 `__csrf` |
-| 饿了么幸运星 | `ELEME_COOKIES` | 扩展「淘宝闪购」卡片「复制」，或手动拼接整段 Cookie |
 
 多账号就一行一个，不要用逗号分隔。

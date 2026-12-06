@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""命令行入口：python -m checkin [all|workbuddy|tieba|bilibili|netease|eleme]"""
+"""命令行入口：python -m checkin [all|workbuddy|tieba|bilibili|netease]"""
 
 from __future__ import annotations
 
@@ -8,12 +8,12 @@ import argparse
 import os
 import sys
 
-from . import bilibili, eleme, netease, push, tieba
+from . import bilibili, netease, push, tieba
 from .common import STATE_DIR, ConfigError, Result, banner, env, setup_stdout
 from .workbuddy import refresh as workbuddy_refresh
 from .workbuddy import run as workbuddy_run
 
-PLATFORMS = ("workbuddy", "tieba", "bilibili", "netease", "eleme")
+PLATFORMS = ("workbuddy", "tieba", "bilibili", "netease")
 
 
 def configured(platform: str) -> bool:
@@ -27,8 +27,6 @@ def configured(platform: str) -> bool:
         return bool(env("BILIBILI_ACCOUNTS"))
     if platform == "netease":
         return bool(env("NETEASE_API_BASE")) and bool(env("NETEASE_ACCOUNTS"))
-    if platform == "eleme":
-        return bool(env("ELEME_COOKIES")) or bool(env("ELM_COOKIE"))
     return False
 
 
@@ -47,8 +45,6 @@ def run_platform(platform: str, dry_run: bool, query_only: bool) -> Result:
         return bilibili.run(dry_run=dry_run)
     if platform == "netease":
         return netease.run(dry_run=dry_run)
-    if platform == "eleme":
-        return eleme.run(dry_run=dry_run)
     raise ValueError("未知平台: %s" % platform)
 
 
@@ -59,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
         "platforms",
         nargs="*",
         default=["all"],
-        help="all / workbuddy / tieba / bilibili / netease / eleme，支持逗号分隔",
+        help="all / workbuddy / tieba / bilibili / netease，支持逗号分隔",
     )
     parser.add_argument("--list", action="store_true", help="只显示配置状态")
     parser.add_argument("--dry-run", action="store_true", help="只读任务，不发送写请求")
