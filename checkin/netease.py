@@ -298,12 +298,19 @@ class NeteaseAccount:
         )
         tasks = payload.get("data") if isinstance(payload, dict) else None
         if not isinstance(tasks, list):
+            print("  [账号%d] 云贝全量：返回结构异常（%s）" % (
+                self.index, type(tasks).__name__), flush=True)
             return
+        print("  [账号%d] 云贝全量：%d 个任务" % (self.index, len(tasks)), flush=True)
         for task in tasks:
             if not isinstance(task, dict):
                 continue
             name = str(task.get("taskName") or "")
             stages = task.get("taskPointDetail")
+            has = "阶梯%d档" % len(stages) if isinstance(stages, list) and stages else "无阶梯"
+            print("    %s | %s | userTaskId=%s | status=%s | completed=%s" % (
+                name, has, task.get("userTaskId"),
+                task.get("status"), task.get("completed")), flush=True)
             if YUNBEI_TASK_KEYWORD not in name or not isinstance(stages, list):
                 continue
             parts = []
