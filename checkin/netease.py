@@ -248,6 +248,10 @@ class NeteaseAccount:
         points = 0
         for task in matched:
             name = str(task.get("taskName") or "")
+            stages = task.get("taskPointDetail")
+            if isinstance(stages, list) and stages:
+                print("  [账号%d] 云贝领取[%s] 阶梯：%s" % (
+                    self.index, name, json.dumps(stages, ensure_ascii=False)[:300]), flush=True)
             body = {
                 "userTaskId": task.get("userTaskId"),
                 "depositCode": task.get("depositCode") or 0,
@@ -277,8 +281,9 @@ class NeteaseAccount:
                 detail = result
                 if isinstance(result, dict):
                     detail = result.get("message") or result.get("msg") or ("code=%s" % result.get("code"))
+                    detail = "%s | 原始：%s" % (detail, json.dumps(result, ensure_ascii=False)[:260])
                 print("  [账号%d] 云贝领取[%s] 失败：%s" % (
-                    self.index, name, str(detail)[:60]), flush=True)
+                    self.index, name, str(detail)[:320]), flush=True)
             time.sleep(0.5)
         if claimed:
             self.notes.append("云贝任务：领取 %d 个 +%d 云贝" % (claimed, points))
@@ -523,6 +528,10 @@ class NeteaseAccount:
             if isinstance(card, dict):
                 print("  [账号%d] 免费听 cardContent 字段：%s" % (
                     self.index, "、".join(sorted(card)[:14])), flush=True)
+            track = state.get("rightsTrackExtJson")
+            if track:
+                print("  [账号%d] 免费听 rightsTrackExtJson：%s" % (
+                    self.index, str(track)[:300]), flush=True)
         if state.get("rightsUpperLimit"):
             print("  [账号%d] 免费听：今日已达上限，跳过" % self.index, flush=True)
             self.notes.append("免费听：今日已达上限")
