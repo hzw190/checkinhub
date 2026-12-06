@@ -18,7 +18,15 @@ from .common import ConfigError, Result, env, make_session, split_accounts
 SCROBBLE_LIMIT = 30
 FREE_LISTEN_TARGET = int(env("NETEASE_FREE_LISTEN_MINUTES", "1440") or 1440)
 FREE_LISTEN_ROUNDS = max(0, min(60, (FREE_LISTEN_TARGET + 29) // 30))
-FREE_LISTEN_GAIN_MINUTES = 30
+# 免费听：每次领取前先拉一条激励广告，按广告下发的 clickStayTime 停留，再带 reqUid 领取。
+# 两次领取之间至少 15 秒（对齐官方客户端），避免连续空撞被反作弊拒绝。
+FREE_LISTEN_INTERVAL = max(0, int(env("NETEASE_FREE_LISTEN_INTERVAL", "15") or 15))
+FREE_LISTEN_AD_TYPE = '["400002_0"]'
+FREE_LISTEN_STAY_DEFAULT = 6
+# 云贝任务（听歌时长兑云贝等）：默认开启，只领名称含关键词且已完成的任务。
+# 关键词设成空字符串表示领取所有已完成任务。
+YUNBEI_TASK_ENABLED = (env("NETEASE_YUNBEI_TASK", "1") or "1").strip().lower() not in ("0", "false", "off", "no")
+YUNBEI_TASK_KEYWORD = env("NETEASE_YUNBEI_TASK_KEYWORD", "听") or ""
 # 会员任务奖励一键领取；没有会员或没有可领项时接口会返回非 0，按软失败处理。
 VIP_REWARD_ENABLED = (env("NETEASE_VIP_REWARD", "1") or "1").strip().lower() not in ("0", "false", "off", "no")
 # 小众听歌：默认关闭。每首约 150 云贝，单日最多 10 次；实测 35 秒间隔只计
@@ -38,6 +46,19 @@ def _cookie_value(cookie: str, name: str) -> str:
         if key == name:
             return value
     return ""
+
+
+def _json_obj(value) -> dict:
+    """字段可能是 JSON 字符串或 dict，统一成 dict。"""
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str) and value.strip():
+        try:
+            parsed = json.loads(value)
+            return parsed if isinstance(parsed, dict) else {}
+        except Exception:  # noqa: BLE001 - 广告字段偶尔不是合法 JSON
+            return {}
+    return {}
 
 
 def _pkcs7(data: bytes) -> bytes:
@@ -106,9 +127,10 @@ class NeteaseAccount:
         self.session = make_session()
         self.ok = 0
         self.failed = 0
+        self.uid = 0
         self.notes: list[str] = []
 
-    def call(self, method: str, path: str, *, query_cookie: bool = False, label: str = "", soft: bool = False, **kwargs) -> dict:
+    def call(self, method: str, path: str, *, query_cookie: bool = False, label: str = "", soft: bool = False, quiet: bool = False, **kwargs) -> dict:
         url = self.base + path
         if query_cookie:
             params = dict(kwargs.pop("params", {}) or {})
@@ -156,7 +178,8 @@ class NeteaseAccount:
             self.ok += 1
         else:
             self.failed += 1
-        print("  [账号%d] %s -> %s" % (self.index, label or path, summarize(payload)), flush=True)
+        if not quiet:
+            print("  [账号%d] %s -> %s" % (self.index, label or path, summarize(payload)), flush=True)
         return payload
 
     def account_info(self) -> dict:
@@ -164,6 +187,11 @@ class NeteaseAccount:
         profile = (payload.get("profile") or payload.get("data") or {})
         if isinstance(profile, dict) and profile.get("nickname"):
             print("  [账号%d] 昵称：%s" % (self.index, profile["nickname"]), flush=True)
+        account = payload.get("account") if isinstance(payload, dict) else None
+        if isinstance(account, dict) and account.get("id"):
+            self.uid = int(account["id"])
+        elif isinstance(profile, dict):
+            self.uid = int(profile.get("userId") or profile.get("id") or 0)
         return payload
 
     def vip_sign(self) -> None:
@@ -183,6 +211,74 @@ class NeteaseAccount:
     def yunbei_sign(self) -> None:
         sign = self.call("POST", "/yunbei/sign", query_cookie=True, label="云贝签到")
         self.notes.append("云贝签到：%s" % summarize(sign))
+
+    def yunbei_tasks(self) -> None:
+        """领取云贝任务里「已完成待领取」的奖励（默认只领名称含关键词的，如听歌）。"""
+        if not YUNBEI_TASK_ENABLED:
+            return
+        payload = self.call(
+            "GET",
+            "/yunbei/tasks/todo",
+            query_cookie=True,
+            soft=True,
+            label="云贝任务",
+        )
+        tasks = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(tasks, list):
+            self.notes.append("云贝任务：查询失败")
+            return
+        done = [t for t in tasks if isinstance(t, dict) and t.get("completed") and t.get("userTaskId")]
+        if not done:
+            print("  [账号%d] 云贝任务：%d 个待办，暂无已完成可领取" % (self.index, len(tasks)), flush=True)
+            self.notes.append("云贝任务：暂无已完成可领取")
+            return
+        matched = [t for t in done if YUNBEI_TASK_KEYWORD in str(t.get("taskName") or "")]
+        if not matched:
+            names = "、".join(str(t.get("taskName") or "") for t in done[:6])
+            print("  [账号%d] 云贝任务：可领取 %s，都不含关键词「%s」" % (
+                self.index, names, YUNBEI_TASK_KEYWORD), flush=True)
+            self.notes.append("云贝任务：可领取 %d 个，关键词未匹配" % len(done))
+            return
+        claimed = 0
+        points = 0
+        for task in matched:
+            name = str(task.get("taskName") or "")
+            body = {
+                "userTaskId": task.get("userTaskId"),
+                "depositCode": task.get("depositCode") or 0,
+            }
+            if task.get("period") is not None:
+                body["period"] = task.get("period")
+            result = self.call(
+                "POST",
+                "/yunbei/task/finish",
+                query_cookie=True,
+                soft=True,
+                quiet=True,
+                label="云贝领取 %s" % name,
+                json=body,
+            )
+            ok = result is True or (
+                isinstance(result, dict)
+                and result.get("code") in (0, 200)
+                and result.get("data") is not False
+            )
+            if ok:
+                claimed += 1
+                points += int(task.get("taskPoint") or 0)
+                print("  [账号%d] 云贝领取[%s] 成功 +%s 云贝" % (
+                    self.index, name, task.get("taskPoint") or 0), flush=True)
+            else:
+                detail = result
+                if isinstance(result, dict):
+                    detail = result.get("message") or result.get("msg") or ("code=%s" % result.get("code"))
+                print("  [账号%d] 云贝领取[%s] 失败：%s" % (
+                    self.index, name, str(detail)[:60]), flush=True)
+            time.sleep(0.5)
+        if claimed:
+            self.notes.append("云贝任务：领取 %d 个 +%d 云贝" % (claimed, points))
+        else:
+            self.notes.append("云贝任务：%d 个可领取但都失败" % len(matched))
 
     def scrobble(self) -> None:
         if not self.playlist_id:
@@ -279,29 +375,159 @@ class NeteaseAccount:
             self.failed += 1
             self.notes.append("听歌打卡：%d 首上报失败" % failed)
 
-    def free_listen(self) -> None:
-        if FREE_LISTEN_ROUNDS <= 0:
-            return
-        self.call(
+    def _free_listen_state(self) -> dict:
+        payload = self.call(
             "GET",
             "/ad/listening/rights",
             query_cookie=True,
+            soft=True,
+            quiet=True,
             label="免费听状态",
             params={"timestamp": int(time.time() * 1000)},
         )
+        data = payload.get("data") if isinstance(payload, dict) else None
+        return data if isinstance(data, dict) else {}
+
+    def _free_listen_ad(self) -> dict:
+        """拉一条激励广告，解析出领取免费听需要的参数。"""
+        payload = self.call(
+            "GET",
+            "/ad/get",
+            query_cookie=True,
+            soft=True,
+            quiet=True,
+            label="免费听广告",
+            params={"type_ids": FREE_LISTEN_AD_TYPE},
+        )
+        ads = payload.get("ads") if isinstance(payload, dict) else None
+        if not isinstance(ads, dict) or not ads:
+            return {}
+        ad = next(iter(ads.values()))
+        if not isinstance(ad, dict):
+            return {}
+        ext = _json_obj(ad.get("extJson"))
+        cfg = _json_obj(ad.get("generalRightsInfo"))
+        context = ext.get("contextInfo") or ad.get("showContext") or {}
+        if not isinstance(context, dict):
+            context = _json_obj(context)
+        extra = payload.get("extra") if isinstance(payload.get("extra"), dict) else {}
+        req_uid = (context or {}).get("req_id") or extra.get("reqId") or ""
+        if not req_uid or not context:
+            # 没有 req_id / contextInfo 时不要硬凑：api-enhanced 会自己去拉另一条广告，
+            # 拿到的是别的 reqUid 的上下文，服务端照样拒绝。
+            return {}
+        out = {
+            "reqUid": req_uid,
+            "creativeType": ad.get("creativeType"),
+            "generalRightsInfo": ad.get("generalRightsInfo")
+            if isinstance(ad.get("generalRightsInfo"), str)
+            else json.dumps(cfg, ensure_ascii=False, separators=(",", ":")),
+            "contextInfo": json.dumps(context, ensure_ascii=False, separators=(",", ":")) if context else "",
+            "clickStayTime": int(cfg.get("clickStayTime") or FREE_LISTEN_STAY_DEFAULT),
+        }
+        for key in (
+            "rightsGainMethod", "rightsGainDuration", "rightsGainType", "source",
+            "extraRightsType", "extraRightsGainMethod", "extraRightsGainDuration",
+            "nextRightsGainDuration", "rightsExtJson", "gainMethodStep",
+        ):
+            if key in cfg:
+                out[key] = cfg[key]
+        return out
+
+    def _free_listen_gain(self, ad: dict) -> tuple[bool, int, str]:
+        """按广告下发的参数领取一次，返回 (是否成功, 实际毫秒, 服务端消息)。"""
+        stay = int(ad.get("clickStayTime") or FREE_LISTEN_STAY_DEFAULT)
+        # 广告下发的单位是秒；万一给了毫秒值也别真睡几十分钟。
+        stay = min(max(stay, 1), 15)
+        exposed = int(time.time() * 1000)
+        time.sleep(stay)
+        body = {
+            "reqUid": ad.get("reqUid") or "",
+            "rightsGainMethod": int(ad.get("rightsGainMethod") or 4),
+            "exposureTime": exposed,
+            "clickTime": exposed + stay * 1000,
+        }
+        if ad.get("creativeType") is not None:
+            body["creativeType"] = int(ad["creativeType"])
+        if ad.get("generalRightsInfo"):
+            body["generalRightsInfo"] = ad["generalRightsInfo"]
+        if ad.get("contextInfo"):
+            body["contextInfo"] = ad["contextInfo"]
+        if self.uid:
+            body["uid"] = self.uid
+        for key in (
+            "rightsGainDuration", "rightsGainType", "source", "extraRightsType",
+            "extraRightsGainMethod", "extraRightsGainDuration", "nextRightsGainDuration",
+            "rightsExtJson", "gainMethodStep",
+        ):
+            if ad.get(key) is not None:
+                body[key] = ad[key]
+        payload = self.call(
+            "POST",
+            "/ad/listening/rights/gain",
+            soft=True,
+            quiet=True,
+            label="免费听领取",
+            json=body,
+        )
+        upstream = payload.get("data") if isinstance(payload, dict) else {}
+        upstream = upstream if isinstance(upstream, dict) else {}
+        inner = upstream.get("data") if isinstance(upstream.get("data"), dict) else {}
+        flag = inner.get("gainFlag")
+        message = str(upstream.get("message") or inner.get("showContent") or "")
+        duration = inner.get("gainRightsDuration") or upstream.get("gainRightsDuration") or 0
+        try:
+            duration = int(duration)
+        except (TypeError, ValueError):
+            duration = 0
+        ok = flag is True or (flag is None and "处理成功" in message)
+        return ok, duration, message[:60]
+
+    def free_listen(self) -> None:
+        if FREE_LISTEN_ROUNDS <= 0:
+            return
+        state = self._free_listen_state()
+        if state.get("rightsUpperLimit"):
+            print("  [账号%d] 免费听：今日已达上限，跳过" % self.index, flush=True)
+            self.notes.append("免费听：今日已达上限")
+            return
         gained = 0
-        for _ in range(FREE_LISTEN_ROUNDS):
-            payload = self.call(
-                "POST",
-                "/ad/listening/rights/gain",
-                label="免费听领取",
-                params={"timestamp": int(time.time() * 1000)},
-            )
-            if not payload:
+        gained_ms = 0
+        failed = 0
+        reason = ""
+        for round_no in range(FREE_LISTEN_ROUNDS):
+            ad = self._free_listen_ad()
+            if not ad or not ad.get("reqUid"):
+                reason = "没有可用广告"
+                print("  [账号%d] 免费听：%s，停止（本轮已领 %d 次）" % (
+                    self.index, reason, gained), flush=True)
+                break
+            ok, duration, message = self._free_listen_gain(ad)
+            if not ok:
+                failed += 1
+                reason = message or "服务端拒绝"
+                print("  [账号%d] 免费听：领取被拒（%s），停止" % (self.index, reason), flush=True)
                 break
             gained += 1
-            time.sleep(0.5)
-        self.notes.append("免费听：领取 %d 次（+%d 分钟）" % (gained, gained * FREE_LISTEN_GAIN_MINUTES))
+            if duration <= 0:
+                duration = int(ad.get("rightsGainDuration") or 0)
+            gained_ms += duration
+            print("  [账号%d] 免费听：领取成功 +%d 分钟" % (
+                self.index, round(duration / 60000) if duration else 0), flush=True)
+            if round_no + 1 < FREE_LISTEN_ROUNDS:
+                time.sleep(FREE_LISTEN_INTERVAL)
+        remaining = self._free_listen_state().get("rightsRemainingTime")
+        if gained:
+            note = "免费听：成功 %d 次 +%d 分钟" % (
+                gained, round(gained_ms / 60000) if gained_ms else 0)
+            if isinstance(remaining, (int, float)) and remaining > 0:
+                note += "（剩余 %d 分钟）" % round(remaining / 60000)
+            self.notes.append(note)
+        else:
+            self.notes.append("免费听：未领到（%s）" % (reason or "无可用广告"))
+        if failed:
+            self.failed += 1
+            self.notes.append("免费听：%d 次被服务端拒绝" % failed)
 
     def _device_id(self) -> str:
         override = env("NETEASE_DEVICE_ID")
@@ -445,6 +671,7 @@ class NeteaseAccount:
         self.vip_reward()
         self.yunbei_sign()
         self.scrobble()
+        self.yunbei_tasks()
         self.free_listen()
         self.indie_listen()
         return True

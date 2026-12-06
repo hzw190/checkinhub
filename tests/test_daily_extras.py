@@ -3,6 +3,7 @@
 """B站分享、听歌打卡与网易云响应格式兼容的单元测试。"""
 
 import io
+import json
 import unittest
 from unittest import mock
 
@@ -238,6 +239,175 @@ class NeteaseScrobbleTest(unittest.TestCase):
         self.assertEqual(calls.count("/scrobble/v1"), 6)
         self.assertEqual(calls.count("/scrobble"), 5)
         self.assertIn("听歌打卡：5/5 首", account.notes)
+
+
+class NeteaseFreeListenTest(unittest.TestCase):
+    def _account(self):
+        account = netease.NeteaseAccount.__new__(netease.NeteaseAccount)
+        account.index = 1
+        account.notes = []
+        account.failed = 0
+        account.uid = 123
+        return account
+
+    def test_skips_when_daily_upper_limit(self):
+        account = self._account()
+        calls = []
+
+        def fake_call(method, path, **kwargs):
+            calls.append(path)
+            return {"code": 200, "data": {"rightsUpperLimit": True}}
+
+        account.call = fake_call
+        account.free_listen()
+
+        self.assertEqual(calls, ["/ad/listening/rights"])
+        self.assertIn("免费听：今日已达上限", account.notes)
+
+    def test_stops_when_no_ad(self):
+        account = self._account()
+        calls = []
+
+        def fake_call(method, path, **kwargs):
+            calls.append(path)
+            if path == "/ad/listening/rights":
+                return {"code": 200, "data": {"rightsUpperLimit": False}}
+            return {"code": 200, "ads": {}}
+
+        account.call = fake_call
+        account.free_listen()
+
+        self.assertNotIn("/ad/listening/rights/gain", calls)
+        self.assertIn("免费听：未领到（没有可用广告）", account.notes)
+
+    def test_counts_actual_duration_and_stops_on_rejection(self):
+        account = self._account()
+        calls = []
+        gain_bodies = []
+        ads_left = {"n": 2}
+
+        def fake_call(method, path, **kwargs):
+            calls.append(path)
+            if path == "/ad/listening/rights":
+                return {"code": 200, "data": {"rightsUpperLimit": False}}
+            if path == "/ad/get":
+                if ads_left["n"] <= 0:
+                    return {"code": 200, "ads": {}}
+                ads_left["n"] -= 1
+                return {
+                    "code": 200,
+                    "ads": {
+                        "400002_0": {
+                            "extJson": json.dumps({"contextInfo": {"req_id": "r1"}}),
+                            "generalRightsInfo": json.dumps(
+                                {"rightsGainMethod": 4, "clickStayTime": 6, "rightsGainDuration": 1800000}
+                            ),
+                            "creativeType": 36,
+                        }
+                    },
+                    "extra": {"reqId": "r1"},
+                }
+            if path == "/ad/listening/rights/gain":
+                gain_bodies.append(kwargs.get("json"))
+                if len(gain_bodies) == 1:
+                    return {
+                        "code": 200,
+                        "data": {
+                            "code": 200,
+                            "message": "处理成功",
+                            "data": {"gainFlag": True, "gainRightsDuration": 1800000},
+                        },
+                    }
+                return {
+                    "code": 200,
+                    "data": {
+                        "code": 200,
+                        "message": "权益下发失败，请联系客服处理",
+                        "data": {"gainFlag": False},
+                    },
+                }
+            return {}
+
+        account.call = fake_call
+        with mock.patch.object(netease.time, "sleep"):
+            account.free_listen()
+
+        self.assertEqual(calls.count("/ad/listening/rights/gain"), 2)
+        self.assertEqual(gain_bodies[0]["reqUid"], "r1")
+        self.assertEqual(gain_bodies[0]["rightsGainMethod"], 4)
+        self.assertEqual(gain_bodies[0]["uid"], 123)
+        self.assertLess(gain_bodies[0]["exposureTime"], gain_bodies[0]["clickTime"])
+        self.assertIn("免费听：成功 1 次 +30 分钟", account.notes)
+        self.assertIn("免费听：1 次被服务端拒绝", account.notes)
+        self.assertEqual(account.failed, 1)
+
+
+class NeteaseYunbeiTaskTest(unittest.TestCase):
+    def _account(self):
+        account = netease.NeteaseAccount.__new__(netease.NeteaseAccount)
+        account.index = 1
+        account.notes = []
+        account.failed = 0
+        return account
+
+    def test_claims_completed_matching_task(self):
+        account = self._account()
+        calls = []
+
+        def fake_call(method, path, **kwargs):
+            calls.append((path, kwargs.get("json")))
+            if path == "/yunbei/tasks/todo":
+                return {
+                    "code": 200,
+                    "data": [
+                        {
+                            "taskName": "听音乐30分钟",
+                            "taskPoint": 25,
+                            "userTaskId": 111,
+                            "depositCode": 1304,
+                            "period": 1,
+                            "completed": True,
+                        },
+                        {
+                            "taskName": "发布图文笔记",
+                            "taskPoint": 300,
+                            "userTaskId": 0,
+                            "completed": False,
+                        },
+                    ],
+                }
+            if path == "/yunbei/task/finish":
+                return {"code": 200, "data": True}
+            return {}
+
+        account.call = fake_call
+        with mock.patch.object(netease.time, "sleep"):
+            account.yunbei_tasks()
+
+        finish = [c for c in calls if c[0] == "/yunbei/task/finish"]
+        self.assertEqual(len(finish), 1)
+        self.assertEqual(finish[0][1]["userTaskId"], 111)
+        self.assertEqual(finish[0][1]["depositCode"], 1304)
+        self.assertIn("云贝任务：领取 1 个 +25 云贝", account.notes)
+
+    def test_keyword_mismatch_does_not_claim(self):
+        account = self._account()
+        calls = []
+
+        def fake_call(method, path, **kwargs):
+            calls.append(path)
+            return {
+                "code": 200,
+                "data": [
+                    {"taskName": "发布图文笔记", "taskPoint": 300, "userTaskId": 222, "completed": True}
+                ],
+            }
+
+        account.call = fake_call
+        account.yunbei_tasks()
+
+        self.assertNotIn("/yunbei/task/finish", calls)
+        self.assertIn("云贝任务：可领取 1 个，关键词未匹配", account.notes)
 
 
 class NeteaseIndieTest(unittest.TestCase):
