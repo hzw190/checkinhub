@@ -59,6 +59,44 @@ def _eapi_encrypt(url: str, payload: dict) -> str:
     return (encryptor.update(_pkcs7(data.encode())) + encryptor.finalize()).hex()
 
 
+def _error_detail(exc, cookie: str = "") -> str:
+    """从失败响应里取 api-enhanced 的 msg（502 时这里才是真实异常），并抹掉可能出现的凭证。"""
+    response = getattr(exc, "response", None)
+    if response is None:
+        return ""
+    try:
+        data = response.json()
+    except Exception:  # noqa: BLE001 - 非 JSON 错误页时忽略
+        return ""
+    message = ""
+    if isinstance(data, dict):
+        message = str(data.get("msg") or data.get("message") or "")
+    if not message:
+        return ""
+    # Actions 日志在公开仓库是公开的：带 cookie / MUSIC_U 的内容一律不打印。
+    if cookie:
+        message = message.replace(cookie, "***")
+        music_u = _cookie_value(cookie, "MUSIC_U")
+        if music_u:
+            message = message.replace(music_u, "***")
+    lowered = message.lower()
+    if "cookie=" in lowered or "music_u" in lowered:
+        return "：<错误信息含凭证，已隐藏>"
+    return "：%s" % message[:160]
+
+
+def _legacy_scrobble_ok(payload) -> bool:
+    """旧 /scrobble 固定返回 code=200，真正的结果在 details.startplay/play 里。"""
+    if not isinstance(payload, dict) or payload.get("code") not in (0, 200):
+        return False
+    details = payload.get("details") or {}
+    for key in ("startplay", "play"):
+        body = details.get(key)
+        if isinstance(body, dict) and body.get("code") not in (0, 200, None):
+            return False
+    return True
+
+
 class NeteaseAccount:
     def __init__(self, base: str, cookie: str, playlist_id: str, index: int):
         self.base = base.rstrip("/")
@@ -101,7 +139,9 @@ class NeteaseAccount:
                     self.failed += 1
                 # 不要把 url / 异常原文打出来：query_cookie 模式下 URL 里带 MUSIC_U。
                 reason = ("HTTP %s" % status) if status else type(exc).__name__
-                print("  [账号%d] %s 请求失败：%s（%s）" % (self.index, label or path, reason, path), flush=True)
+                detail = _error_detail(exc, self.cookie)
+                print("  [账号%d] %s 请求失败：%s%s（%s）" % (
+                    self.index, label or path, reason, detail, path), flush=True)
                 return {}
         if isinstance(payload, dict):
             code = payload.get("code")
@@ -164,6 +204,9 @@ class NeteaseAccount:
         played = 0
         failed = 0
         total = 0
+        pending: list[dict] = []
+        v1_blocked = False
+        streak = 0
         for track in tracks:
             song_id = track.get("id")
             if not song_id:
@@ -174,6 +217,10 @@ class NeteaseAccount:
                 params["name"] = track["name"]
             if track.get("dt"):
                 params["total"] = int(track["dt"] // 1000)
+            if v1_blocked:
+                pending.append(params)
+                failed += 1
+                continue
             payload = {}
             for attempt in range(2):
                 payload = self.call(
@@ -190,10 +237,41 @@ class NeteaseAccount:
                     time.sleep(1.0)
             if payload:
                 played += 1
+                streak = 0
             else:
                 failed += 1
+                pending.append(params)
+                streak += 1
+                if streak >= 3:
+                    # v1 的 502 是 api-enhanced 上传 clientlog3 失败（机房 IP 常被拦），
+                    # 连续失败就别再逐首撞，剩下的统一交给旧接口补报。
+                    v1_blocked = True
+                    print("  [账号%d] 听歌打卡：v1 连续 3 首失败，剩余改用旧接口补报" % self.index, flush=True)
             time.sleep(0.2)
-        print("  [账号%d] 听歌打卡上报成功 %d/%d 首" % (self.index, played, total), flush=True)
+
+        # 旧 /scrobble 走 interface.music.163.com 的 eapi weblog，和 clientlog3 不是同一条
+        # 链路；一条被机房 IP 拦住时，另一条通常还能通。
+        recovered = 0
+        if pending:
+            for params in pending:
+                payload = self.call(
+                    "GET",
+                    "/scrobble",
+                    query_cookie=True,
+                    label="听歌上报(旧接口) %s" % params.get("id"),
+                    params=params,
+                    soft=True,
+                )
+                if _legacy_scrobble_ok(payload):
+                    recovered += 1
+                time.sleep(0.2)
+            if recovered:
+                played += recovered
+                failed -= recovered
+
+        print("  [账号%d] 听歌打卡上报成功 %d/%d 首%s" % (
+            self.index, played, total,
+            "（旧接口补报 %d 首）" % recovered if recovered else ""), flush=True)
         if played:
             self.notes.append("听歌打卡：%d/%d 首" % (played, total))
         if failed:

@@ -183,21 +183,61 @@ class NeteaseScrobbleTest(unittest.TestCase):
 
     def test_failure_is_aggregated_into_one_note(self):
         account = self._account()
-        responses = iter(
-            [
-                {"playlist": {"tracks": [{"id": 1}, {"id": 2}]}},
-                {},
-                {},
-                {},
-                {},
-            ]
-        )
-        account.call = lambda method, path, **kwargs: next(responses)
+
+        def fake_call(method, path, **kwargs):
+            if path == "/playlist/detail":
+                return {"playlist": {"tracks": [{"id": 1}, {"id": 2}]}}
+            return {}
+
+        account.call = fake_call
         with mock.patch.object(netease.time, "sleep"):
             account.scrobble()
 
         self.assertIn("听歌打卡：2 首上报失败", account.notes)
         self.assertEqual(account.failed, 1)
+
+    def test_falls_back_to_legacy_when_v1_fails(self):
+        account = self._account()
+        calls = []
+
+        def fake_call(method, path, **kwargs):
+            calls.append(path)
+            if path == "/playlist/detail":
+                return {"playlist": {"tracks": [{"id": 1}]}}
+            if path == "/scrobble/v1":
+                return {}
+            return {"code": 200, "details": {"startplay": {"code": 200}, "play": {"code": 200}}}
+
+        account.call = fake_call
+        with mock.patch.object(netease.time, "sleep"):
+            account.scrobble()
+
+        self.assertEqual(calls.count("/scrobble/v1"), 2)
+        self.assertEqual(calls.count("/scrobble"), 1)
+        self.assertIn("听歌打卡：1/1 首", account.notes)
+        self.assertEqual(account.failed, 0)
+
+    def test_stops_v1_after_three_consecutive_failures(self):
+        account = self._account()
+        calls = []
+        tracks = [{"id": i} for i in range(1, 6)]
+
+        def fake_call(method, path, **kwargs):
+            calls.append(path)
+            if path == "/playlist/detail":
+                return {"playlist": {"tracks": tracks}}
+            if path == "/scrobble/v1":
+                return {}
+            return {"code": 200, "details": {"startplay": {"code": 200}, "play": {"code": 200}}}
+
+        account.call = fake_call
+        with mock.patch.object(netease.time, "sleep"):
+            account.scrobble()
+
+        # 前 3 首各试 2 次后熔断，剩下 2 首直接走旧接口
+        self.assertEqual(calls.count("/scrobble/v1"), 6)
+        self.assertEqual(calls.count("/scrobble"), 5)
+        self.assertIn("听歌打卡：5/5 首", account.notes)
 
 
 class NeteaseIndieTest(unittest.TestCase):
