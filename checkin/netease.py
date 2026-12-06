@@ -229,7 +229,13 @@ class NeteaseAccount:
             return
         done = [t for t in tasks if isinstance(t, dict) and t.get("completed") and t.get("userTaskId")]
         if not done:
-            print("  [账号%d] 云贝任务：%d 个待办，暂无已完成可领取" % (self.index, len(tasks)), flush=True)
+            names = "、".join(
+                "%s(%s)" % (t.get("taskName") or "?", "已完成" if t.get("completed") else "未完成")
+                for t in tasks[:6]
+            )
+            print("  [账号%d] 云贝任务：%d 个待办（%s），暂无已完成可领取" % (
+                self.index, len(tasks), names), flush=True)
+            self._log_yunbei_stages()
             self.notes.append("云贝任务：暂无已完成可领取")
             return
         matched = [t for t in done if YUNBEI_TASK_KEYWORD in str(t.get("taskName") or "")]
@@ -279,6 +285,36 @@ class NeteaseAccount:
             self.notes.append("云贝任务：领取 %d 个 +%d 云贝" % (claimed, points))
         else:
             self.notes.append("云贝任务：%d 个可领取但都失败" % len(matched))
+
+    def _log_yunbei_stages(self) -> None:
+        """把「听歌」类任务的阶梯状态打到日志，方便确认哪些档位已领/可领。"""
+        payload = self.call(
+            "GET",
+            "/yunbei/tasks",
+            query_cookie=True,
+            soft=True,
+            quiet=True,
+            label="云贝任务全量",
+        )
+        tasks = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(tasks, list):
+            return
+        for task in tasks:
+            if not isinstance(task, dict):
+                continue
+            name = str(task.get("taskName") or "")
+            stages = task.get("taskPointDetail")
+            if YUNBEI_TASK_KEYWORD not in name or not isinstance(stages, list):
+                continue
+            parts = []
+            for stage in stages:
+                if not isinstance(stage, dict):
+                    continue
+                parts.append("门槛%s/%s云贝/status=%s/uid=%s" % (
+                    stage.get("sumTarget"), stage.get("worth"),
+                    stage.get("status"), stage.get("userMissionId")))
+            print("  [账号%d] 云贝阶梯[%s] userTaskId=%s：%s" % (
+                self.index, name, task.get("userTaskId"), "；".join(parts)), flush=True)
 
     def scrobble(self) -> None:
         if not self.playlist_id:
