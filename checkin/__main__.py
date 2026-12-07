@@ -71,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.refresh:
         banner("WorkBuddy Token 续期")
         updated = workbuddy_refresh()
-        print("✅ 续期 %d 个账号" % updated if updated else "⚠️ 没有可续期的账号", flush=True)
+        print("已续期 %d 个账号" % updated if updated else "没有可续期的账号", flush=True)
         return 0
 
     selected: list[str] = []
@@ -100,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
             print("未配置，跳过（%s）" % exc, flush=True)
             results.append(Result(platform, skipped=True))
         except Exception as exc:
-            print("❌ %s 执行失败：%s" % (platform, exc), flush=True)
+            print("%s 执行失败：%s" % (platform, exc), flush=True)
             failed = Result(platform, ran=True, failed=1)
             results.append(failed)
 

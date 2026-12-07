@@ -24,6 +24,11 @@ def run(logger=print, dry_run: bool = False, query_only: bool = False) -> Result
             logger("  [账号%d] 异常：%s" % (index, exc))
             result.warn("账号%d：执行失败，若为登录问题请重新运行 Token 脚本更新 Secret" % index)
             continue
+        if summary.get("auth_failed"):
+            result.failed += 1
+            result.warn("账号%d：登录已失效（HTTP 401），请重新登录 WorkBuddy 并更新 Token" % index)
+            logger("  [账号%d] 登录已失效，需重新登录后更新 Token" % index)
+            continue
         result.ok += 1
         result.detail(
             "账号%d：任务完成 %s/%s，等级 %s"

@@ -198,13 +198,35 @@ class NeteaseAccount:
         payload = self.call("POST", "/vip/sign", label="黑胶乐签")
         self.notes.append("黑胶乐签：%s" % summarize(payload))
 
+    def _growth_point(self) -> int | None:
+        """读取当前会员成长值；接口不可用时返回 None。"""
+        payload = self.call(
+            "GET", "/vip/growthpoint", query_cookie=True, soft=True, quiet=True, label="成长值"
+        )
+        try:
+            data = payload.get("data") if isinstance(payload, dict) else None
+            return int(((data or {}).get("userLevel") or {})["growthPoint"])
+        except (KeyError, TypeError, ValueError):
+            return None
+
     def vip_reward(self) -> None:
         """一键领取会员成长值/等级任务奖励；没有可领项时静默跳过。"""
         if not VIP_REWARD_ENABLED:
             return
+        before = self._growth_point()
         payload = self.call("POST", "/vip/growthpoint/getall", label="会员任务奖励", soft=True)
         if payload is True or (isinstance(payload, dict) and payload.get("code") in (200, 0)):
-            self.notes.append("会员任务奖励：已领取（+成长值）")
+            gained = None
+            if before is not None:
+                after = self._growth_point()
+                if after is not None:
+                    gained = after - before
+            if gained is not None and gained > 0:
+                self.notes.append("会员任务奖励：已领取（+%d 成长值）" % gained)
+            elif gained == 0:
+                self.notes.append("会员任务奖励：今日已领过（+0 成长值）")
+            else:
+                self.notes.append("会员任务奖励：已领取（+成长值）")
         else:
             self.notes.append("会员任务奖励：%s（+0 成长值）" % summarize(payload))
 

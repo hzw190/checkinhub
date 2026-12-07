@@ -10,6 +10,10 @@ import time
 from dataclasses import dataclass, field
 
 import requests
+import urllib3
+
+# 部分平台接口证书链不完整，脚本统一 verify=False；关闭对应告警避免刷屏。
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 # 仓库根目录（checkin 包的上一级）
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

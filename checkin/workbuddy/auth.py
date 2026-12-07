@@ -94,7 +94,7 @@ def _merge_env(store: dict, logger=print) -> bool:
         existing.add(refresh_token)
         added += 1
     if added:
-        logger("  📝 从 WORKBUDDY_REFRESH_TOKEN 新增 %d 个账号" % added)
+        logger("  从 WORKBUDDY_REFRESH_TOKEN 新增 %d 个账号" % added)
         _write_store(store)
     return added > 0
 
@@ -145,7 +145,7 @@ def auto_refresh(logger=print) -> None:
     due = {user: entry for user, entry in store.items() if _needs_refresh(entry, now)}
     if not due:
         return
-    logger("  🔑 %d 个账号需要续期" % len(due))
+    logger("  %d 个账号需要续期" % len(due))
     changed = False
     for user, entry in list(due.items()):
         access_token, refresh_token = refresh_one(entry.get("refresh_token", ""))
@@ -160,9 +160,9 @@ def auto_refresh(logger=print) -> None:
                 "updated": time.strftime("%Y-%m-%d %H:%M"),
             }
             changed = True
-            logger("     🔄 %s 已续期" % user)
+            logger("     %s 已续期" % user)
         else:
-            logger("     ⚠️ %s 续期失败：%s" % (user, refresh_token))
+            logger("     %s 续期失败：%s" % (user, refresh_token))
         time.sleep(1)
     if changed:
         _write_store(store)
@@ -186,7 +186,7 @@ def refresh_all(logger=print) -> int:
     for user, entry in list(store.items()):
         access_token, refresh_token = refresh_one(entry.get("refresh_token", ""))
         if not access_token:
-            logger("  ⚠️ %s 续期失败：%s" % (user, refresh_token))
+            logger("  %s 续期失败：%s" % (user, refresh_token))
             continue
         store[user] = {
             "refresh_token": refresh_token,
@@ -194,7 +194,7 @@ def refresh_all(logger=print) -> int:
             "updated": time.strftime("%Y-%m-%d %H:%M"),
         }
         updated += 1
-        logger("  🔄 %s 已续期" % user)
+        logger("  %s 已续期" % user)
         time.sleep(1)
     if updated:
         _write_store(store)

@@ -80,9 +80,15 @@ def t_sign(api: Api, log) -> dict:
     payload = api.post_json("/v2/billing/meter/daily-checkin", json={}, timeout=20)
     if payload.get("code") in (0, 200):
         data = payload.get("data") or {}
-        log("   ✅签到成功 +%s积分 连签%s天" % (data.get("credit", "?"), data.get("streak_days", "?")))
+        log("  签到成功 +%s积分 连签%s天" % (data.get("credit", "?"), data.get("streak_days", "?")))
         return data
-    log("   ✅签到: %s" % (str(payload.get("msg", ""))[:40] or "已签到"))
+    if api.last_status == 401:
+        log("  签到失败：登录已失效（HTTP 401）")
+        return {}
+    if not payload:
+        log("  签到未确认：接口无响应（HTTP %s）" % (api.last_status or "未知"))
+        return {}
+    log("  签到: %s" % (str(payload.get("msg", ""))[:40] or "已签到"))
     return {}
 
 
@@ -90,7 +96,7 @@ def t_accept_all(api: Api, log) -> None:
     todo = [task.get("task_code") for task in api.tasks() if task.get("accept_status") == "not_accepted"]
     if todo:
         api.post_json("/v2/activity/growth/tasks/accept", json={"task_codes": todo}, timeout=20)
-        log("   📋已接受任务: %s" % ",".join(todo))
+        log("  已接受任务: %s" % ",".join(todo))
 
 
 def t_team_3(api: Api, log) -> None:
@@ -433,7 +439,7 @@ def t_lottery(api: Api, log) -> None:
     data = payload.get("data") or {}
     chances = data.get("balance", data.get("chances", data.get("remaining", 0))) or 0
     if chances <= 0:
-        log("   🎰抽奖: 无次数")
+        log("  抽奖: 无次数")
         return
     won = []
     for index in range(int(chances)):
@@ -448,16 +454,16 @@ def t_lottery(api: Api, log) -> None:
             data = result.get("data") or {}
             won.append(str(data.get("prize_name", data.get("name", "?"))))
         else:
-            log("   🎰抽奖失败: %s" % str(result.get("msg", ""))[:40])
+            log("  抽奖失败: %s" % str(result.get("msg", ""))[:40])
             break
-    log("   🎰抽奖: %s" % ("、".join(won) if won else "无结果"))
+    log("  抽奖: %s" % ("、".join(won) if won else "无结果"))
 
 
 def t_blindbox(api: Api, log) -> None:
     quota = (api.get_json("/v2/activity/growth/buddy/quota", timeout=20).get("data") or {})
     affordable = quota.get("affordable", 0) or 0
     if affordable <= 0:
-        log("   📦盲盒: 能量不足 (%s/10)" % quota.get("balance", "?"))
+        log("  盲盒: 能量不足 (%s/10)" % quota.get("balance", "?"))
         return
     got = []
     for _ in range(min(affordable, 5)):
@@ -471,7 +477,7 @@ def t_blindbox(api: Api, log) -> None:
             template = item.get("template", {})
             got.append("%s(%s)" % (instance.get("name", template.get("name", "?")), instance.get("rarity", template.get("rarity", ""))))
         time.sleep(1.5)
-    log("   📦盲盒: %s" % ("、".join(got) if got else "开启失败"))
+    log("  盲盒: %s" % ("、".join(got) if got else "开启失败"))
 
 
 def t_buddy_info(api: Api, log) -> None:
@@ -479,7 +485,7 @@ def t_buddy_info(api: Api, log) -> None:
     if payload.get("code") == 0:
         buddy = (payload.get("data") or {}).get("buddy") or (payload.get("data") or {})
         log(
-            "   🐱Buddy: %s (%s)%s"
+            "  Buddy: %s (%s)%s"
             % (
                 buddy.get("name", "?"),
                 buddy.get("rarity", ""),
@@ -491,32 +497,32 @@ def t_buddy_info(api: Api, log) -> None:
 def t_travel(api: Api, log) -> None:
     visible = (api.get_json("/v2/activity/growth/buddy/visible", timeout=20).get("data") or {})
     if visible and (not visible.get("buddy_visible", True) or not visible.get("has_buddy", True)):
-        log("   🐾旅行: 无Buddy，跳过")
+        log("  旅行: 无Buddy，跳过")
         return
     payload = api.get_json("/v2/activity/growth/buddy/travel/status", timeout=20)
     if payload.get("code") != 0:
-        log("   🐾旅行: 状态获取失败")
+        log("  旅行: 状态获取失败")
         return
     data = payload.get("data") or {}
     state = data.get("state", "idle")
     if state == "arrived":
         result = api.post_json("/v2/activity/growth/buddy/travel/claim", json={}, timeout=20)
         if result.get("code") == 0:
-            log("   🐾旅行: 🎉领取礼物 +%s积分" % (result.get("data") or {}).get("reward_credit", 0))
+            log("  旅行: 领取礼物 +%s积分" % (result.get("data") or {}).get("reward_credit", 0))
         else:
-            log("   🐾旅行: 领取失败 %s" % str(result.get("msg", ""))[:40])
+            log("  旅行: 领取失败 %s" % str(result.get("msg", ""))[:40])
         return
     if state == "traveling":
         remain = max(0, (data.get("arrive_at", 0) - data.get("server_now", 0)) // 60)
-        log("   🐾旅行: 旅行中，约%s分钟后到达" % remain)
+        log("  旅行: 旅行中，约%s分钟后到达" % remain)
         return
     if data.get("daily_limit_reached"):
-        log("   🐾旅行: 今日次数已用尽")
+        log("  旅行: 今日次数已用尽")
         return
     config = api.get_json("/v2/activity/growth/buddy/travel/config", timeout=20)
     locations = (config.get("data") or {}).get("locations") or []
     if not locations:
-        log("   🐾旅行: 无目的地")
+        log("  旅行: 无目的地")
         return
     result = api.post_json(
         "/v2/activity/growth/buddy/travel/depart",
@@ -526,9 +532,9 @@ def t_travel(api: Api, log) -> None:
     if result.get("code") == 0:
         data = result.get("data") or {}
         remain = max(0, (data.get("arrive_at", 0) - data.get("server_now", 0)) // 3600)
-        log("   🐾旅行: ✅已出发，约%s小时后到达" % remain)
+        log("  旅行: 已出发，约%s小时后到达" % remain)
     else:
-        log("   🐾旅行: 出发失败 %s" % str(result.get("msg", ""))[:40])
+        log("  旅行: 出发失败 %s" % str(result.get("msg", ""))[:40])
 
 
 def t_redeem(api: Api, log, streak_days=None) -> None:
@@ -545,27 +551,27 @@ def t_redeem(api: Api, log, streak_days=None) -> None:
         if code == 0:
             data = result.get("data") or {}
             log(
-                "   🎁兑换%s档: +%s积分 +%s能量 +%s抽奖"
+                "  兑换%s档: +%s积分 +%s能量 +%s抽奖"
                 % (label, data.get("credit_granted", 0), data.get("energy_granted", 0), data.get("chances_granted", 0))
             )
         elif code == 409:
-            log("   🎁兑换%s档: 已兑换过" % label)
+            log("  兑换%s档: 已兑换过" % label)
 
 
 def t_badges(api: Api, log) -> None:
     data = api.get_json("/v2/activity/growth/badges", timeout=20).get("data") or {}
     badges = data.get("badges", data.get("list", []))
     earned = sum(1 for badge in badges if isinstance(badge, dict) and badge.get("earned"))
-    log("   🏅徽章: %s个" % earned)
+    log("  徽章: %s个" % earned)
 
 
 def t_gift_compensation(api: Api, log) -> None:
     gift = api.post_json("/billing/meter/claim-gift", json={}, timeout=15)
     if gift.get("code") == 0:
-        log("   🎊新手礼包: +%s积分" % (gift.get("data") or {}).get("credit", "?"))
+        log("  新手礼包: +%s积分" % (gift.get("data") or {}).get("credit", "?"))
     compensation = api.post_json("/billing/meter/claim-compensation", json={}, timeout=15)
     if compensation.get("code") == 0:
-        log("   🎊补偿领取: +%s积分" % (compensation.get("data") or {}).get("credit", "?"))
+        log("  补偿领取: +%s积分" % (compensation.get("data") or {}).get("credit", "?"))
 
 
 def t_makeup(api: Api, log) -> None:
@@ -584,18 +590,18 @@ def t_makeup(api: Api, log) -> None:
             json={"target_date": missed},
             timeout=20,
         )
-        log("   🩹补签%s: %s" % (missed, "成功，连签保住" if result.get("code") == 0 else str(result.get("msg", ""))[:40]))
+        log("  补签%s: %s" % (missed, "成功，连签保住" if result.get("code") == 0 else str(result.get("msg", ""))[:40]))
     elif missed:
-        log("   🩹昨日(%s)漏签但无补签卡" % missed)
+        log("  昨日(%s)漏签但无补签卡" % missed)
     else:
-        log("   🩹无漏签，无需补签")
+        log("  无漏签，无需补签")
 
 
 def t_first_buddy(api: Api, log) -> None:
     if api.prog("first_buddy")[0] in ("completed", "claimed"):
         return
     result = api.post_json("/v2/activity/growth/buddy/first", json={}, timeout=20)
-    log("   🐱首只Buddy: %s" % ("成功" if result.get("code") == 0 else str(result.get("msg", ""))[:40]))
+    log("  首只Buddy: %s" % ("成功" if result.get("code") == 0 else str(result.get("msg", ""))[:40]))
 
 
 # ---------- 指定专家体验 ----------
@@ -915,11 +921,11 @@ def t_unknown_tasks(api: Api, log) -> None:
         description = str(task.get("task_desc", ""))[:50]
         title = task.get("title", "")
         if "subscribe" in code.lower() or "公众号" in title + description:
-            log("   ⚠️新任务需手动: %s %s (%s) — 需微信扫码关注公众号" % (code, title, description))
+            log("  新任务需手动: %s %s (%s) — 需微信扫码关注公众号" % (code, title, description))
         elif "donat" in code.lower() or "捐款" in description or "公益" in title:
-            log("   ⚠️新任务需手动: %s %s (%s) — 涉及真实捐款" % (code, title, description))
+            log("  新任务需手动: %s %s (%s) — 涉及真实捐款" % (code, title, description))
         else:
-            log("   ⚠️未覆盖新任务: %s %s (%s) — 请反馈更新脚本" % (code, title, description))
+            log("  未覆盖新任务: %s %s (%s) — 请反馈更新脚本" % (code, title, description))
 
 
 # ---------- 单账号全流程 ----------
@@ -943,25 +949,31 @@ def run_account(index: int, token: str, query_only: bool = False) -> dict:
         "credits": "?",
     }
     log("")
-    log("👤 账号%d  %s" % (index, api.nick))
+    log("昵称: %s" % api.nick)
+
+    profile_payload = api.get_json("/v2/activity/growth/profile")
+    if api.last_status == 401:
+        log("  登录已失效（HTTP 401）：该账号的 Token 已被服务端撤销，需重新登录后更新")
+        summary["auth_failed"] = True
+        return summary
+    profile = (profile_payload.get("data") or {})
 
     credit_info = query_credits(api)
     usage = query_usage(api)
-    profile = (api.get_json("/v2/activity/growth/profile").get("data") or {})
     energy = (api.get_json("/v2/activity/growth/energy").get("data") or {}).get("balance")
     streak = ((api.get_json("/v2/activity/growth/streak").get("data") or {}).get("streak") or {})
     log(
-        "💰 积分: 合计%s（%s）%s"
+        "积分: 合计%s（%s）%s"
         % (credit_info["total"], credit_info["text"], " [付费]" if credit_info["paid"] else "")
     )
-    log("📊 用量: %s" % usage)
+    log("用量: %s" % usage)
     try:
         cells = (api.get_json("/v2/activity/growth/heatmap", timeout=20).get("data") or {}).get("cells") or []
         signed = sum(1 for cell in cells if isinstance(cell, dict) and cell.get("score", 0) > 0)
     except Exception:
         signed = "?"
     log(
-        "🌱 成长: 等级%s 连签%s天 能量%s 累签%s天"
+        "成长: 等级%s 连签%s天 能量%s 累签%s天"
         % (profile.get("level", "?"), streak.get("days", "?"), energy, signed)
     )
     summary.update(
@@ -976,7 +988,7 @@ def run_account(index: int, token: str, query_only: bool = False) -> dict:
     if query_only:
         return summary
 
-    log("  ☁️ ── 云端任务 ──")
+    log("  ── 云端任务 ──")
     t_accept_all(api, log)
     sign = t_sign(api, log)
     if sign:
@@ -1004,7 +1016,7 @@ def run_account(index: int, token: str, query_only: bool = False) -> dict:
     t_makeup(api, log)
     t_unknown_tasks(api, log)
 
-    log("  🎁 ── 领奖 ──")
+    log("  ── 领奖 ──")
     claimed = 0
     for task in api.tasks():
         if task.get("accept_status") == "completed":
@@ -1020,7 +1032,7 @@ def run_account(index: int, token: str, query_only: bool = False) -> dict:
     profile = api.get_json("/v2/activity/growth/profile").get("data") or {}
     summary.update({"done": done, "total": len(all_tasks), "rest": rest, "level": profile.get("level", "?")})
     log(
-        "🏁 完成%s/%s 等级%s 剩余: %s"
+        "完成%s/%s 等级%s 剩余: %s"
         % (done, len(all_tasks), profile.get("level", "?"), ", ".join(rest) if rest else "无")
     )
     return summary

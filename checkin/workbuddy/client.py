@@ -129,13 +129,17 @@ class Api:
                 "User-Agent": UA,
             }
         )
+        # 最近一次请求的 HTTP 状态码：登录失效时上层据此区分「接口无数据」和「401」。
+        self.last_status: int | None = None
 
     # ---------- 基础请求 ----------
     def get_json(self, path: str, **kwargs) -> dict:
         kwargs.setdefault("timeout", 25)
         kwargs.setdefault("verify", False)
+        self.last_status = None
         try:
             response = self.session.get(BASE + path, **kwargs)
+            self.last_status = response.status_code
             response.raise_for_status()
             payload = response.json()
             return payload if isinstance(payload, dict) else {}
@@ -145,8 +149,10 @@ class Api:
     def post_json(self, path: str, **kwargs) -> dict:
         kwargs.setdefault("timeout", 25)
         kwargs.setdefault("verify", False)
+        self.last_status = None
         try:
             response = self.session.post(BASE + path, **kwargs)
+            self.last_status = response.status_code
             response.raise_for_status()
             payload = response.json()
             return payload if isinstance(payload, dict) else {}
@@ -169,7 +175,7 @@ class Api:
         try:
             data = payload.get("data", {})
             print(
-                "   🎁领奖[%s]: %s"
+                "  领奖[%s]: %s"
                 % (
                     code,
                     "已领过" if data.get("already_claimed") else "+%s积分+%s能量" % (data.get("credit"), data.get("energy")),
