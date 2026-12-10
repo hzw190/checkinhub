@@ -5,3 +5,5 @@ __pycache__/
 
 # 运行后生成的真实凭据，只在工作流里 git add -f
 state/*.json
+state/*.bak
+state/*.tmp

@@ -26,11 +26,13 @@ from .client import (
 
 
 def _as_int(value) -> str:
-    """把 859.52000188 这类数值取整成 860；无法解析时原样返回。"""
+    """把 859.52000188 这类数值取整成 860；缺失或无法解析时返回"未知"，不要伪装成 0。"""
+    if value is None or isinstance(value, bool):
+        return "未知"
     try:
         return str(int(round(float(value))))
     except (TypeError, ValueError):
-        return str(value)
+        return "未知"
 
 
 def query_credits(api: Api) -> dict:
@@ -42,8 +44,8 @@ def query_credits(api: Api) -> dict:
         groups.append(
             {
                 "name": str(group.get("Name") or group.get("Kind") or "积分"),
-                "remain": _as_int(group.get("CycleRemainCapacity", 0)),
-                "total": _as_int(group.get("CycleTotalCapacity", 0)),
+                "remain": _as_int(group.get("CycleRemainCapacity")),
+                "total": _as_int(group.get("CycleTotalCapacity")),
             }
         )
     if not groups:
@@ -51,8 +53,8 @@ def query_credits(api: Api) -> dict:
             groups.append(
                 {
                     "name": str(package.get("CapacityUnit") or "积分"),
-                    "remain": _as_int(package.get("CycleRemainCapacity", 0)),
-                    "total": _as_int(package.get("CycleTotalCapacity", 0)),
+                    "remain": _as_int(package.get("CycleRemainCapacity")),
+                    "total": _as_int(package.get("CycleTotalCapacity")),
                 }
             )
     visible = [group for group in groups if group["total"] != "0"] or groups
@@ -61,7 +63,7 @@ def query_credits(api: Api) -> dict:
         "text": text,
         "paid": data.get("IsPaidUser"),
         "groups": groups,
-        "total": _as_int(data.get("TotalCredits", 0)),
+        "total": _as_int(data.get("TotalCredits")),
     }
 
 

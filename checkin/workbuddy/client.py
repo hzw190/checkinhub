@@ -25,6 +25,10 @@ EXPERT_MARKETPLACE_URL = (
     "https://acc-1258344699.cos.accelerate.myqcloud.com/workbuddy/expert-marketplace/expert_center.json"
 )
 
+# 服务端也用 400/403/409 表达预期业务结果（今日已签到、已领取、连签不足等），
+# 这些响应体里通常带 code/msg，交给上层按业务码判断，不能当网络异常吞掉。
+BUSINESS_STATUS = (400, 403, 409)
+
 _expert_cache: dict | None = None
 
 
@@ -140,7 +144,8 @@ class Api:
         try:
             response = self.session.get(BASE + path, **kwargs)
             self.last_status = response.status_code
-            response.raise_for_status()
+            if response.status_code not in BUSINESS_STATUS:
+                response.raise_for_status()
             payload = response.json()
             return payload if isinstance(payload, dict) else {}
         except Exception:
@@ -153,7 +158,8 @@ class Api:
         try:
             response = self.session.post(BASE + path, **kwargs)
             self.last_status = response.status_code
-            response.raise_for_status()
+            if response.status_code not in BUSINESS_STATUS:
+                response.raise_for_status()
             payload = response.json()
             return payload if isinstance(payload, dict) else {}
         except Exception:
@@ -172,8 +178,12 @@ class Api:
 
     def claim(self, code: str) -> None:
         payload = self.post_json("/v2/activity/growth/tasks/%s/claim" % code, json={}, timeout=20)
+        if payload.get("code") not in (0, 200):
+            message = str(payload.get("msg", "")).strip()
+            print("   领奖[%s]: %s" % (code, message[:30] or "领取失败"), flush=True)
+            return
+        data = payload.get("data") or {}
         try:
-            data = payload.get("data", {})
             print(
                 "  领奖[%s]: %s"
                 % (

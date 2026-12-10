@@ -7,6 +7,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import tempfile
 import time
 
 import requests
@@ -71,9 +72,24 @@ def _read_store() -> dict:
 
 
 def _write_store(store: dict) -> None:
+    """原子写入：临时文件 + fsync + 替换，避免中途失败丢已轮换的 token。"""
     os.makedirs(STATE_DIR, exist_ok=True)
-    with open(STORE_PATH, "w", encoding="utf-8") as handle:
+    handle = tempfile.NamedTemporaryFile(
+        "w", dir=STATE_DIR, prefix=".workbuddy_tokens.", suffix=".tmp",
+        encoding="utf-8", delete=False,
+    )
+    pending = handle.name
+    try:
         json.dump(store, handle, ensure_ascii=False, indent=1)
+        handle.flush()
+        os.fsync(handle.fileno())
+        handle.close()
+        os.replace(pending, STORE_PATH)
+    finally:
+        if not handle.closed:
+            handle.close()
+        if os.path.exists(pending):
+            os.unlink(pending)
 
 
 def _merge_env(store: dict, logger=print) -> bool:
@@ -146,7 +162,6 @@ def auto_refresh(logger=print) -> None:
     if not due:
         return
     logger("  %d 个账号需要续期" % len(due))
-    changed = False
     for user, entry in list(due.items()):
         access_token, refresh_token = refresh_one(entry.get("refresh_token", ""))
         if access_token:
@@ -159,13 +174,12 @@ def auto_refresh(logger=print) -> None:
                 "access_token": access_token,
                 "updated": time.strftime("%Y-%m-%d %H:%M"),
             }
-            changed = True
+            # 轮换后的 refresh_token 必须立即落盘：后续账号失败或进程退出都不能丢
+            _write_store(store)
             logger("     %s 已续期" % user)
         else:
             logger("     %s 续期失败：%s" % (user, refresh_token))
         time.sleep(1)
-    if changed:
-        _write_store(store)
 
 
 def load_access_tokens(logger=print) -> list[str]:
@@ -193,9 +207,9 @@ def refresh_all(logger=print) -> int:
             "access_token": access_token,
             "updated": time.strftime("%Y-%m-%d %H:%M"),
         }
+        # 立即落盘，避免后续失败或退出丢掉刚轮换的 token
+        _write_store(store)
         updated += 1
         logger("  %s 已续期" % user)
         time.sleep(1)
-    if updated:
-        _write_store(store)
     return updated

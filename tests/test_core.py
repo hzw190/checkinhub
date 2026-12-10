@@ -104,7 +104,10 @@ class CreditFormatTest(unittest.TestCase):
         self.assertEqual(_as_int("859.52000188"), "860")
         self.assertEqual(_as_int("1500"), "1500")
         self.assertEqual(_as_int(0), "0")
-        self.assertEqual(_as_int("?"), "?")
+        # 缺失或无法解析时显示"未知"，不能伪装成 0
+        self.assertEqual(_as_int("?"), "未知")
+        self.assertEqual(_as_int(None), "未知")
+        self.assertEqual(_as_int(True), "未知")
 
 
 class WbiTest(unittest.TestCase):
