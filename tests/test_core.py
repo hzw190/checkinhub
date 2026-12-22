@@ -15,7 +15,7 @@ from checkin import bilibili, tieba  # noqa: E402
 from checkin.common import Result, split_accounts  # noqa: E402
 from checkin.push import BEIJING, build_summary  # noqa: E402
 from checkin.workbuddy.auth import parse_env_tokens  # noqa: E402
-from checkin.workbuddy.tasks import _as_int, _credit_delta  # noqa: E402
+from checkin.workbuddy.tasks import _as_int, _buddy_app_codes, _credit_delta, desktop_buddy5_sequence  # noqa: E402
 
 
 class TiebaSignatureTest(unittest.TestCase):
@@ -58,6 +58,23 @@ class EnvParseTest(unittest.TestCase):
             [("sess", "jct")],
         )
         self.assertEqual(bilibili.parse_accounts("sess\nsess2|jct2"), [("sess2", "jct2")])
+
+
+class WorkBuddyTaskTest(unittest.TestCase):
+    def test_buddy_codes_only_from_active_tasks(self):
+        tasks = [
+            {"task_code": "wb_finder_follow", "title": "关注公众号"},
+            {"task_code": "Buddy_APP_Click", "title": "体验发现应用"},
+            {"task_code": "future_discover", "title": "体验新 Buddy 应用"},
+            {"task_code": "first_buddy", "title": "领取一只 Buddy"},
+        ]
+        self.assertEqual(_buddy_app_codes(tasks), ["Buddy_APP_Click", "future_discover"])
+
+    def test_buddy5_sequence_has_five_events(self):
+        events = desktop_buddy5_sequence()
+        self.assertEqual(len(events), 5)
+        self.assertEqual(events[0]["eventCode"], "buddyapp_discover_click")
+        self.assertTrue(all(event["buddyId"] == "cb_y5Dy46tPQGGWtueMxXbe" for event in events))
 
 
 class SummaryTest(unittest.TestCase):

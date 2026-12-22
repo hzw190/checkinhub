@@ -1,27 +1,39 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""WorkBuddy 成长中心任务：云端任务、互动玩法、领奖。"""
+"""WorkBuddy 成长中心每日任务。
+
+只执行当前服务端仍在下发的任务与活跃玩法：
+每日活跃、每日签到、发现应用类 Buddy 任务、星巴克协作活动、猫猫旅行、
+盲盒、抽奖、连签兑换、补签、礼包补偿、首只 Buddy 与领奖。
+已下线的旧云端任务、小程序任务、专家体验、模板与夜猫子任务不再执行。
+"""
 
 from __future__ import annotations
 
 import datetime
-import json
-import re
+import hashlib
 import time
 import uuid
-from urllib.parse import parse_qs, urlparse
 
-from . import mini
-from .client import (
-    BASE,
-    LIB_DOC_URL,
-    QQ_TPL,
-    THEME_KEY,
-    Api,
-    extract_name,
-    get_normal_experts,
-    get_team_experts,
-)
+import requests
+
+from . import campaign
+from .client import Api
+
+BASE = "https://www.workbuddy.cn"
+CBDOMAIN = "https://www.codebuddy.cn"
+DESKTOP_BASE = "https://copilot.tencent.com"
+WORKBUDDY_UA_CN = "WorkBuddy/5.12.3 WorkBuddy/5.12.3 CLI/2.181.0"
+DESKTOP_VERSION_CN = "5.12.3"
+DESKTOP_COMMIT_CN = "ecf7b820832c1ea9d8139651012fe64f67514636"
+DESKTOP_RELEASE_CN = 1796233767233
+BUDDY_APP_ID = "cb_y5Dy46tPQGGWtueMxXbe"
+BUDDY_APP_NAME = "企鹅教师助手"
+BEIJING = datetime.timezone(datetime.timedelta(hours=8))
+
+MANUAL_TASK_CODES = {"wb_finder_follow", "wb_wechat_oa_subscribe_task"}
+HANDLED_TASK_CODES = {"Buddy_APP_Click", "Buddy_App", "Buddy_App_QQ", "first_buddy"}
+
 
 # ---------- 查询 ----------
 
@@ -84,7 +96,149 @@ def query_usage(api: Api) -> str:
     return "资源%s项/总用量%s" % (data.get("TotalCount", "?"), data.get("TotalDosage", "?"))
 
 
-# ---------- 基础任务 ----------
+def _get_json_retry(api: Api, path: str, tries: int = 3, timeout: int = 20) -> dict:
+    """读接口瞬时失败时短暂重试，仍失败返回空 dict。"""
+    payload: dict = {}
+    for index in range(max(1, tries)):
+        payload = api.get_json(path, timeout=timeout)
+        if payload and payload.get("code") in (0, None):
+            return payload
+        if index + 1 < tries:
+            time.sleep(1.5)
+    return payload
+
+
+def _task_rows(api: Api) -> list[dict]:
+    return [task for task in api.tasks() if isinstance(task, dict) and task.get("task_code")]
+
+
+def _find_task(api: Api, code: str) -> dict:
+    for task in _task_rows(api):
+        if task.get("task_code") == code:
+            return task
+    return {}
+
+
+def _progress(row: dict) -> tuple[int, int]:
+    progress = row.get("progress") or {}
+    current = progress.get("current")
+    target = progress.get("target")
+    try:
+        return int(current or 0), int(target or 0)
+    except (TypeError, ValueError):
+        return 0, 0
+
+
+# ---------- 每日活跃 ----------
+
+
+def _heatmap_today_score(api: Api) -> int | None:
+    payload = _get_json_retry(api, "/v2/activity/growth/heatmap", tries=2)
+    cells = (payload.get("data") or {}).get("cells") or []
+    today = datetime.datetime.now(BEIJING).date().isoformat()
+    for cell in cells:
+        if str(cell.get("date", ""))[:10] == today:
+            try:
+                return int(cell.get("score") or 0)
+            except (TypeError, ValueError):
+                return 0
+    return None
+
+
+def _daily_activity_event(api: Api) -> dict:
+    now = int(time.time() * 1000)
+    conv_id = str(uuid.uuid4())
+    request_id = "%012x%s" % (now, uuid.uuid4().hex[:20])
+    return {
+        "eventCode": "chat_request_send",
+        "timestamp": now,
+        "reportDelay": 0,
+        "mode": "craft",
+        "conversationId": conv_id,
+        "requestId": request_id,
+        "inputLength": 12,
+        "requestModelId": "deepseek-v4-flash",
+        "requestModelName": "DeepSeek V4 Flash",
+        "isPlan": False,
+        "isAutoExecuteTerminal": False,
+        "isAutoModify": False,
+        "codebaseEnable": False,
+        "maxToken": 0,
+        "maxSteps": 0,
+        "temperature": 0,
+        "maxRetries": 0,
+        "mentionContexts": [],
+        "knowledgeId": [],
+        "knowledgeName": [],
+        "codebaseId": "",
+        "mentionContextCount": 0,
+        "command": "",
+        "expertId": "",
+        "recommendId": "",
+        "skillId": "",
+        "skillCount": 0,
+        "totalCount": 0,
+        "fileUri": "",
+        "presentAt": now,
+        "traceId": "",
+        "rootRequestId": request_id,
+        "parentConversationId": conv_id,
+        "agentName": "default",
+        "agentType": "conversation",
+        "userId": api.uid,
+    }
+
+
+def _report_codebuddy_event(api: Api, events: list[dict]) -> int:
+    session = requests.Session()
+    session.trust_env = False
+    headers = {
+        "Authorization": api.session.headers.get("Authorization", ""),
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/plain, */*",
+        "Origin": CBDOMAIN,
+        "Referer": CBDOMAIN + "/",
+        "User-Agent": WORKBUDDY_UA_CN,
+        "X-User-Id": api.uid,
+        "X-Domain": "copilot.tencent.com",
+    }
+    try:
+        response = session.post(
+            CBDOMAIN + "/v2/report", json=events, headers=headers, timeout=20, verify=False
+        )
+        return response.status_code
+    except Exception:
+        return 0
+
+
+def t_daily_activity(api: Api, log) -> None:
+    """点亮成长中心活跃连登：先查热力图，已计分就跳过；未计分补事件，仍为 0 再补真实对话。"""
+    score = _heatmap_today_score(api)
+    if score and score > 0:
+        log("  每日活跃: 今日已点亮")
+        return
+    status = _report_codebuddy_event(api, [_daily_activity_event(api)])
+    if status not in (200, 201):
+        log("  每日活跃: 上报失败 HTTP %s" % status)
+        return
+    time.sleep(2.5)
+    score = _heatmap_today_score(api)
+    if score and score > 0:
+        log("  每日活跃: 已点亮（%s 分）" % score)
+        return
+    conversation_id, text = api.webchat("activity", "你好，回答OK即可")
+    if not conversation_id or not text:
+        log("  每日活跃: 补真实对话未成功，下轮重试")
+        return
+    time.sleep(3)
+    score = _heatmap_today_score(api)
+    if score and score > 0:
+        log("  每日活跃: 已点亮（%s 分）" % score)
+    else:
+        log("  每日活跃: 尚未确认计分，下轮重试")
+
+
+# ---------- 云端任务 ----------
 
 
 def t_sign(api: Api, log) -> dict:
@@ -104,345 +258,172 @@ def t_sign(api: Api, log) -> dict:
 
 
 def t_accept_all(api: Api, log) -> None:
-    todo = [task.get("task_code") for task in api.tasks() if task.get("accept_status") == "not_accepted"]
+    todo = [task.get("task_code") for task in _task_rows(api) if task.get("accept_status") == "not_accepted"]
     if todo:
-        api.post_json("/v2/activity/growth/tasks/accept", json={"task_codes": todo}, timeout=20)
+        api.post_json(
+            "/v2/activity/growth/tasks/accept", json={"task_codes": todo}, timeout=20
+        )
         log("  已接受任务: %s" % ",".join(todo))
 
 
-def t_team_3(api: Api, log) -> None:
-    """召唤 3 次专家团：真实团队对话 + 遥测。"""
-    teams = get_team_experts(10)
-    if not teams:
-        return
-    for round_index in range(3):
-        status, current, target = api.prog("Expert_team_use_3")
-        if status in ("completed", "claimed") or (current or 0) >= (target or 3):
-            break
-        team = teams[round_index % len(teams)]
-        prompt = "你好，请简单介绍一下你们团队能帮我做什么，回答OK即可"
-        request_id = str(uuid.uuid4())
-        message_id = "cmb-" + str(uuid.uuid4())
-        growth = [
-            {
-                "eventCode": "ExpertActualUse",
-                "id": team["id"],
-                "extra": {
-                    "name": team["name"],
-                    "expertTitle": team.get("profession", ""),
-                    "type": team.get("industryId", "") or "",
-                    "expertType": "team",
-                    "source": "builtin",
-                    "version": "",
-                    "cost": 8,
-                    "characterCount": len(prompt),
-                    "requestId": request_id,
-                    "messageId": message_id,
-                    "requestModelId": "glm-5.2",
-                    "requestModelName": "GLM-5.2",
-                },
-                "expertType": "team",
-            }
-        ]
-        meta = {
-            "codebuddy.ai": {
-                "growthEvent": json.dumps(growth, ensure_ascii=False),
-                "promptRequestId": request_id,
-                "clientSendTime": int(time.time() * 1000),
-                "userId": api.uid,
-                "mode": "craft",
-                "model": "glm-5.2",
-                "expertId": team["id"],
-                "expert": {"id": team["id"], "name": team["name"], "profession": team.get("profession", ""), "prompt": prompt[:50]},
-                "tags": ["expert:" + team["id"]],
-            }
-        }
-        conversation_id, _ = api.webchat("team", prompt, meta)
-        api.report(
-            [
-                {
-                    "eventCode": "expert_actual_use",
-                    "id": team["id"],
-                    "name": team["name"],
-                    "expertTitle": team.get("profession", ""),
-                    "type": team.get("industryId", "") or "",
-                    "expertType": "team",
-                    "source": "builtin",
-                    "version": "",
-                    "cost": 8,
-                    "characterCount": len(prompt),
-                    "conversationId": conversation_id,
-                    "requestId": request_id,
-                    "messageId": message_id,
-                    "requestModelId": "glm-5.2",
-                    "requestModelName": "GLM-5.2",
-                }
-            ]
+def derive_id(uid: str, salt: str) -> str:
+    return hashlib.sha256(("%s:%s" % (salt, uid)).encode()).hexdigest()[:36]
+
+
+def desktop_fingerprint(uid: str, nick: str) -> dict:
+    """桌面端事件公共指纹，版本口径对齐 5.12.3。"""
+    now = int(time.time() * 1000)
+    return {
+        "timezone": "Asia/Shanghai",
+        "reportDelay": 2000,
+        "userId": uid,
+        "username": nick,
+        "userNickname": nick,
+        "product": "SaaS",
+        "releaseDate": DESKTOP_RELEASE_CN,
+        "commit": DESKTOP_COMMIT_CN,
+        "qimei36": derive_id(uid, "qimei"),
+        "ideName": "WorkBuddy",
+        "ideType": "WorkBuddy",
+        "ideVersion": DESKTOP_VERSION_CN,
+        "machineId": derive_id(uid, "machine"),
+        "sessionId": derive_id(uid, "session"),
+        "extName": "workbuddy-desktop",
+        "extVersion": DESKTOP_VERSION_CN,
+        "os": "win32",
+        "arch": "x64",
+        "osVersion": "10.0.28000",
+        "cpuModel": "11th Gen Intel(R) Core(TM) i5-11320H @ 3.20GHz",
+        "cpuCores": 8,
+        "memorySize": 16,
+        "timestamp": now,
+        "presentAt": now,
+    }
+
+
+def _report_desktop_events(api: Api, events: list[dict]) -> int:
+    fingerprint = desktop_fingerprint(api.uid, api.nick)
+    payload = []
+    for event in events:
+        row = dict(fingerprint)
+        row.update(event)
+        payload.append(row)
+    headers = {
+        "Authorization": api.session.headers.get("Authorization", ""),
+        "Accept": "application/json, text/plain, */*",
+        "Content-Type": "application/json;charset=UTF-8",
+        "User-Agent": WORKBUDDY_UA_CN,
+        "X-Domain": "copilot.tencent.com",
+        "X-Product": "SaaS",
+        "X-Request-ID": "%012x%s" % (int(time.time() * 1000), uuid.uuid4().hex[:20]),
+        "X-User-Id": api.uid,
+    }
+    session = requests.Session()
+    session.trust_env = False
+    try:
+        response = session.post(
+            DESKTOP_BASE + "/v2/report", json=payload, headers=headers, timeout=20, verify=False
         )
-        time.sleep(5)
-    status, current, target = api.prog("Expert_team_use_3")
-    log("   召唤3次专家团: %s %s/%s" % (status, current, target))
+        return response.status_code
+    except Exception:
+        return 0
+
+
+def desktop_buddy5_sequence() -> list[dict]:
+    """进入真实 Buddy 应用的 5 条桌面埋点事件链。"""
+    events = []
+
+    def add(code: str, extra: dict) -> None:
+        row = {
+            "eventCode": code,
+            "mode": "LOCAL",
+            "buddyId": BUDDY_APP_ID,
+            "buddyName": BUDDY_APP_NAME,
+        }
+        row.update(extra)
+        events.append(row)
+
+    add("buddyapp_discover_click", {})
+    add("buddyapp_show", {"elementId": BUDDY_APP_ID, "elementName": BUDDY_APP_NAME, "position": 2})
+    add(
+        "buddyapp_enter_click",
+        {"elementId": BUDDY_APP_ID, "elementName": BUDDY_APP_NAME, "position": 2, "isFirstPage": True},
+    )
+    add("buddyapp_auth_confirm_click", {"elementId": BUDDY_APP_ID, "elementName": BUDDY_APP_NAME})
+    add("buddyapp_bindaccount_skip_click", {"elementId": BUDDY_APP_ID, "elementName": BUDDY_APP_NAME})
+    return events
+
+
+def _buddy_app_codes(tasks: list[dict]) -> list[str]:
+    """从当前任务清单中提取 Buddy 应用类任务（含动态下发的发现应用任务）。"""
+    fixed = {"Buddy_App", "Buddy_App_QQ", "Buddy_APP_Click"}
+    codes: list[str] = []
+    for task in tasks:
+        code = str(task.get("task_code") or "").strip()
+        if not code or code in codes:
+            continue
+        blob = " ".join(
+            str(task.get(key) or "") for key in ("title", "task_desc", "description")
+        )
+        if code in fixed or "发现应用" in blob or "Buddy 应用" in blob or "Buddy应用" in blob:
+            codes.append(code)
+    return codes
+
+
+def _buddy_app_label(code: str) -> str:
+    return {
+        "Buddy_APP_Click": "体验发现应用",
+        "Buddy_App": "进入 Buddy 应用",
+        "Buddy_App_QQ": "企鹅教师助手",
+    }.get(code, code)
 
 
 def t_buddy_apps(api: Api, log) -> None:
-    for task in ("Buddy_App", "Buddy_App_QQ"):
-        status, _, _ = api.prog(task)
+    rows = _task_rows(api)
+    for code in _buddy_app_codes(rows):
+        row = next((item for item in rows if item.get("task_code") == code), {})
+        label = _buddy_app_label(code)
+        status = row.get("accept_status", "")
         if status in ("completed", "claimed"):
             continue
-        now = int(time.time() * 1000)
-        api.report(
-            [
-                {"eventCode": "buddyapp_discover_click", "timestamp": now},
-                {
-                    "eventCode": "buddyapp_enter_click",
-                    "timestamp": now + 60,
-                    "elementId": QQ_TPL,
-                    "elementName": "企鹅教师助手",
-                    "position": "sidebar-switcher-trigger",
-                    "isFirstPage": "1",
-                },
-                {"eventCode": "buddyapp_show", "timestamp": now + 120, "elementId": QQ_TPL, "elementName": "企鹅教师助手"},
-            ]
-        )
-        time.sleep(6)
-    log("   发现应用/企鹅教师助手: %s / %s" % (api.prog("Buddy_App")[0], api.prog("Buddy_App_QQ")[0]))
-
-
-def t_theme(api: Api, log) -> None:
-    status, _, _ = api.prog("Hp_Appearance")
-    if status in ("completed", "claimed"):
-        return
-    payload = api.post_json(
-        "/portal/user-asset/appearance/set",
-        json={"kind": "theme", "resource_key": THEME_KEY},
-        timeout=20,
-    )
-    if payload.get("code") == 0:
-        time.sleep(2)
-        api.report(
-            [
-                {
-                    "eventCode": "appearance_skin_apply",
-                    "action": "apply",
-                    "source": "settings_close",
-                    "id": THEME_KEY,
-                    "vipLevel": "free",
-                    "series": "craft",
-                    "type": "personal",
-                }
-            ]
-        )
-        time.sleep(6)
-    log("   和平精英主题: %s" % api.prog("Hp_Appearance")[0])
-
-
-def t_library(api: Api, log) -> None:
-    status, _, _ = api.prog("Library_read")
-    if status in ("completed", "claimed"):
-        return
-    api.report(
-        [
-            {
-                "eventCode": "web_element_click",
-                "pageURL": LIB_DOC_URL,
-                "elementId": "library_doc_intro_click",
-                "elementName": "WorkBuddy资料库介绍",
-                "enterpriseId": "",
-            }
-        ]
-    )
-    time.sleep(6)
-    log("   体验资料库: %s" % api.prog("Library_read")[0])
-
-
-def t_chat_n(api: Api, log, code: str, times: int, prompts: list[str]) -> None:
-    for index in range(times):
-        status, current, target = api.prog(code)
-        if status in ("completed", "claimed") or (current or 0) >= (target or times):
-            break
-        prompt = prompts[index % len(prompts)]
-        conversation_id, text = api.webchat(code, prompt)
-        if text:
-            events, _ = api.chat_events(conversation_id, prompt, text)
-            api.report(events)
+        if status == "not_accepted":
+            api.post_json(
+                "/v2/activity/growth/tasks/accept", json={"task_codes": [code]}, timeout=20
+            )
+            time.sleep(1.5)
+        report_status = _report_desktop_events(api, desktop_buddy5_sequence())
+        if not (200 <= report_status < 300):
+            log("  %s: 上报失败 HTTP %s" % (label, report_status))
+            continue
         time.sleep(4)
-    status, current, target = api.prog(code)
-    log("   %s: %s %s/%s" % (code, status, current, target))
+        after = _find_task(api, code)
+        current, target = _progress(after)
+        log("  %s: 已上报，回读 %s %s/%s" % (label, after.get("accept_status", "?"), current, target))
+        if after.get("accept_status") == "completed":
+            api.claim(code)
 
 
-def t_black_cat(api: Api, log) -> None:
-    hour = time.localtime().tm_hour
-    status, current, target = api.prog("black_cat")
-    if status in ("completed", "claimed"):
+def t_first_buddy(api: Api, log) -> None:
+    row = _find_task(api, "first_buddy")
+    if not row:
         return
-    if not (hour >= 23 or hour < 8):
-        log("   夜猫子: 仅23:00-08:00计数，当前%d点，跳过" % hour)
+    if row.get("accept_status") in ("completed", "claimed"):
         return
-    need = (target or 3) - (current or 0)
-    prompts = ["今天天气怎么样？", "1+1等于几？", "讲个笑话"]
-    for index in range(max(0, need)):
-        conversation_id, text = api.webchat("night", prompts[index % len(prompts)])
-        if text:
-            events, _ = api.chat_events(conversation_id, "聊天", text)
-            api.report(events)
-        time.sleep(5)
-        status, _, _ = api.prog("black_cat")
-        if status in ("completed", "claimed"):
-            break
-    status, current, target = api.prog("black_cat")
-    log("   夜猫子: %s %s/%s" % (status, current, target))
-
-
-def t_expert_5(api: Api, log) -> None:
-    experts = get_normal_experts(20)
-    for index in range(5):
-        status, current, target = api.prog("expert_5")
-        if status in ("completed", "claimed") or (current or 0) >= (target or 5):
-            break
-        expert = (
-            experts[index % len(experts)]
-            if experts
-            else {"id": "expert-" + str(uuid.uuid4())[:8], "name": "Expert", "profession": ""}
-        )
-        api.report(
-            [
-                {
-                    "eventCode": "expert_summoned",
-                    "id": expert["id"],
-                    "name": expert["name"],
-                    "type": "agent",
-                    "expertTitle": expert.get("profession", ""),
-                    "expertType": "agent",
-                },
-                {
-                    "eventCode": "expert_actual_use",
-                    "id": expert["id"],
-                    "name": expert["name"],
-                    "type": expert.get("industryId", "") or "",
-                    "expertType": "agent",
-                    "source": "builtin",
-                    "version": "",
-                    "cost": 5,
-                    "characterCount": 30,
-                    "requestId": str(uuid.uuid4()),
-                    "messageId": "cmb-" + str(uuid.uuid4()),
-                    "requestModelId": "glm-5.2",
-                    "requestModelName": "GLM-5.2",
-                },
-            ]
-        )
-        time.sleep(3)
-    status, current, target = api.prog("expert_5")
-    log("   召唤5次专家: %s %s/%s" % (status, current, target))
-
-
-def t_template_5(api: Api, log) -> None:
-    scenes = [
-        {"id": "01-ProductDesign", "name": "产品设计"},
-        {"id": "02-Marketing", "name": "营销文案"},
-        {"id": "03-DataAnalysis", "name": "数据分析"},
-        {"id": "04-CodeReview", "name": "代码审查"},
-        {"id": "05-Report", "name": "报告撰写"},
-    ]
-    for scene in scenes:
-        status, current, target = api.prog("template_5")
-        if status in ("completed", "claimed") or (current or 0) >= (target or 5):
-            break
-        template_id = scene["id"]
-        api.report(
-            [
-                {
-                    "eventCode": "agent_task_created",
-                    "source": "CLOUD",
-                    "name": "",
-                    "mode": "craft",
-                    "requestModelId": "default",
-                    "action": template_id,
-                    "has_template": True,
-                    "template_id": template_id,
-                    "template_name": scene["name"],
-                },
-                {
-                    "eventCode": "agent_task_created_with_template",
-                    "templateId": template_id,
-                    "templateName": scene["name"],
-                    "isCustomModel": True,
-                    "id": template_id,
-                    "name": scene["name"],
-                },
-                {
-                    "eventCode": "playbook_prompt_send",
-                    "ext1": str(uuid.uuid4()),
-                    "requestId": str(uuid.uuid4()),
-                    "id": template_id,
-                    "name": scene["name"],
-                    "type": "other",
-                    "promptLength": 30,
-                    "isOfficial": 1,
-                    "source": "growth-center",
-                },
-            ]
-        )
-        time.sleep(2)
-    status, current, target = api.prog("template_5")
-    log("   使用5个模板: %s %s/%s" % (status, current, target))
-
-
-def t_canvas_automation(api: Api, log) -> None:
-    if api.prog("create_canvas")[0] not in ("completed", "claimed"):
-        api.report(
-            [
-                {"eventCode": "agent_task_created", "source": "CLOUD", "name": "", "mode": "craft", "requestModelId": "default", "task_mode": "design"},
-                {"eventCode": "wbx_design_canvas_task_create"},
-            ]
-        )
-        time.sleep(3)
-    if api.prog("automation_1")[0] not in ("completed", "claimed"):
-        api.report(
-            [
-                {
-                    "eventCode": "agent_task_created",
-                    "source": "CLOUD",
-                    "name": "",
-                    "mode": "craft",
-                    "requestModelId": "default",
-                    "task_mode": "automation",
-                    "isAutomationBackground": True,
-                },
-                {"eventCode": "automated_task_create_suc", "action": "create"},
-                {"eventCode": "automated_task_execute", "action": "execute"},
-            ]
-        )
-        time.sleep(3)
-    if api.prog("playbook_prompt")[0] not in ("completed", "claimed"):
-        api.report(
-            [
-                {
-                    "eventCode": "playbook_prompt_send",
-                    "ext1": str(uuid.uuid4()),
-                    "requestId": str(uuid.uuid4()),
-                    "id": "01-ProductDesign",
-                    "name": "产品设计",
-                    "type": "other",
-                    "promptLength": 30,
-                    "isOfficial": 1,
-                    "source": "growth-center",
-                }
-            ]
-        )
-        time.sleep(3)
-    log(
-        "   设计/自动化/灵感: %s / %s / %s"
-        % (api.prog("create_canvas")[0], api.prog("automation_1")[0], api.prog("playbook_prompt")[0])
-    )
-
-
-def t_glm52(api: Api, log) -> None:
-    t_chat_n(api, log, "Model_chat_GLM5.2", 1, ["你好，请介绍一下你自己"])
-    t_chat_n(api, log, "chat_5", 5, ["你好", "今天天气怎么样？", "1+1等于几？", "Python是什么？", "推荐一本好书"])
+    result = api.post_json("/v2/activity/growth/buddy/first", json={}, timeout=20)
+    if result.get("code") == 0:
+        log("  首只Buddy: 领取成功")
+    else:
+        log("  首只Buddy: %s" % (str(result.get("msg", ""))[:40] or "领取失败"))
 
 
 # ---------- 互动玩法 ----------
+
+
+def t_badges(api: Api, log) -> None:
+    data = api.get_json("/v2/activity/growth/badges", timeout=20).get("data") or {}
+    badges = data.get("badges", data.get("list", []))
+    earned = sum(1 for badge in badges if isinstance(badge, dict) and badge.get("earned"))
+    log("  徽章: %s个" % earned)
 
 
 def t_lottery(api: Api, log) -> None:
@@ -471,7 +452,7 @@ def t_lottery(api: Api, log) -> None:
 
 
 def t_blindbox(api: Api, log) -> None:
-    quota = (api.get_json("/v2/activity/growth/buddy/quota", timeout=20).get("data") or {})
+    quota = api.get_json("/v2/activity/growth/buddy/quota", timeout=20).get("data") or {}
     affordable = quota.get("affordable", 0) or 0
     if affordable <= 0:
         log("  盲盒: 能量不足 (%s/10)" % quota.get("balance", "?"))
@@ -486,7 +467,13 @@ def t_blindbox(api: Api, log) -> None:
             item = results[0]
             instance = item.get("instance", {})
             template = item.get("template", {})
-            got.append("%s(%s)" % (instance.get("name", template.get("name", "?")), instance.get("rarity", template.get("rarity", ""))))
+            got.append(
+                "%s(%s)"
+                % (
+                    instance.get("name", template.get("name", "?")),
+                    instance.get("rarity", template.get("rarity", "")),
+                )
+            )
         time.sleep(1.5)
     log("  盲盒: %s" % ("、".join(got) if got else "开启失败"))
 
@@ -505,24 +492,45 @@ def t_buddy_info(api: Api, log) -> None:
         )
 
 
-def t_travel(api: Api, log) -> None:
-    visible = (api.get_json("/v2/activity/growth/buddy/visible", timeout=20).get("data") or {})
-    if visible and (not visible.get("buddy_visible", True) or not visible.get("has_buddy", True)):
-        log("  旅行: 无Buddy，跳过")
-        return
-    payload = api.get_json("/v2/activity/growth/buddy/travel/status", timeout=20)
-    if payload.get("code") != 0:
-        log("  旅行: 状态获取失败")
-        return
+def _read_travel_status(api: Api, log) -> tuple[dict, str] | tuple[None, str]:
+    payload = _get_json_retry(api, "/v2/activity/growth/buddy/travel/status")
+    if not payload or payload.get("code") not in (0, None):
+        log("  旅行: 状态获取失败（下次重试）")
+        return None, ""
     data = payload.get("data") or {}
-    state = data.get("state", "idle")
-    if state == "arrived":
-        result = api.post_json("/v2/activity/growth/buddy/travel/claim", json={}, timeout=20)
-        if result.get("code") == 0:
-            log("  旅行: 领取礼物 +%s积分" % (result.get("data") or {}).get("reward_credit", 0))
-        else:
-            log("  旅行: 领取失败 %s" % str(result.get("msg", ""))[:40])
+    state = str(data.get("state") or "").strip().lower()
+    if state not in ("idle", "traveling", "arrived"):
+        log("  旅行: 状态无法识别(%s)，跳过" % (state or "空"))
+        return None, ""
+    return data, state
+
+
+def t_travel(api: Api, log) -> None:
+    data, state = _read_travel_status(api, log)
+    if data is None:
         return
+    if state == "arrived":
+        record_id = data.get("record_id")
+        if record_id in (None, "", 0):
+            log("  旅行: 已到达但缺少 record_id，跳过")
+            return
+        result = api.post_json(
+            "/v2/activity/growth/buddy/travel/claim",
+            json={"record_id": record_id},
+            timeout=20,
+        )
+        reward = (result.get("data") or {}).get("reward_credit")
+        if result.get("code") == 0 and reward is not None:
+            log("  旅行: 领取礼物 +%s积分" % reward)
+        else:
+            log("  旅行: 领取未确认 %s" % (str(result.get("msg", ""))[:40] or "无回执"))
+            return
+        data, state = _read_travel_status(api, log)
+        if data is None:
+            return
+        if state != "idle":
+            log("  旅行: 领取后状态为 %s，跳过出发" % state)
+            return
     if state == "traveling":
         remain = max(0, (data.get("arrive_at", 0) - data.get("server_now", 0)) // 60)
         log("  旅行: 旅行中，约%s分钟后到达" % remain)
@@ -530,10 +538,10 @@ def t_travel(api: Api, log) -> None:
     if data.get("daily_limit_reached"):
         log("  旅行: 今日次数已用尽")
         return
-    config = api.get_json("/v2/activity/growth/buddy/travel/config", timeout=20)
+    config = _get_json_retry(api, "/v2/activity/growth/buddy/travel/config")
     locations = (config.get("data") or {}).get("locations") or []
     if not locations:
-        log("  旅行: 无目的地")
+        log("  旅行: 无目的地或配置读取失败")
         return
     result = api.post_json(
         "/v2/activity/growth/buddy/travel/depart",
@@ -541,17 +549,20 @@ def t_travel(api: Api, log) -> None:
         timeout=20,
     )
     if result.get("code") == 0:
-        data = result.get("data") or {}
-        remain = max(0, (data.get("arrive_at", 0) - data.get("server_now", 0)) // 3600)
+        payload = result.get("data") or {}
+        remain = max(0, (payload.get("arrive_at", 0) - payload.get("server_now", 0)) // 3600)
         log("  旅行: 已出发，约%s小时后到达" % remain)
     else:
-        log("  旅行: 出发失败 %s" % str(result.get("msg", ""))[:40])
+        log("  旅行: 出发失败 %s" % (str(result.get("msg", ""))[:40] or "无回执"))
 
 
-def t_redeem(api: Api, log, streak_days=None) -> None:
+def t_redeem(api: Api, log, streak_payload: dict | None = None) -> None:
+    streak_payload = streak_payload or {}
+    status = streak_payload.get("redemption_status") or {}
     tiers = [("7d", 7, "入门"), ("14d", 14, "进阶"), ("28d", 28, "巅峰")]
     for tier, need, label in tiers:
-        if streak_days is not None and streak_days < need:
+        tier_status = str(status.get("tier_%s_status" % tier) or "").strip().lower()
+        if tier_status in ("claimed", "locked"):
             continue
         result = api.post_json(
             "/v2/activity/growth/redeem",
@@ -566,14 +577,9 @@ def t_redeem(api: Api, log, streak_days=None) -> None:
                 % (label, data.get("credit_granted", 0), data.get("energy_granted", 0), data.get("chances_granted", 0))
             )
         elif code == 409:
-            log("  兑换%s档: 已兑换过" % label)
-
-
-def t_badges(api: Api, log) -> None:
-    data = api.get_json("/v2/activity/growth/badges", timeout=20).get("data") or {}
-    badges = data.get("badges", data.get("list", []))
-    earned = sum(1 for badge in badges if isinstance(badge, dict) and badge.get("earned"))
-    log("  徽章: %s个" % earned)
+            continue
+        elif not result:
+            log("  兑换%s档: 请求失败" % label)
 
 
 def t_gift_compensation(api: Api, log) -> None:
@@ -586,10 +592,12 @@ def t_gift_compensation(api: Api, log) -> None:
 
 
 def t_makeup(api: Api, log) -> None:
-    cells = (api.get_json("/v2/activity/growth/heatmap", timeout=20).get("data") or {}).get("cells") or []
-    streak = (api.get_json("/v2/activity/growth/streak", timeout=20).get("data") or {}).get("makeup_cards") or {}
-    balance = streak.get("balance", 0) or 0
-    yesterday = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
+    heatmap = _get_json_retry(api, "/v2/activity/growth/heatmap", tries=2)
+    cells = (heatmap.get("data") or {}).get("cells") or []
+    streak_payload = _get_json_retry(api, "/v2/activity/growth/streak", tries=2).get("data") or {}
+    cards = streak_payload.get("makeup_cards") or {}
+    balance = cards.get("balance", 0) or 0
+    yesterday = (datetime.datetime.now(BEIJING).date() - datetime.timedelta(days=1)).isoformat()
     missed = None
     for cell in cells:
         if str(cell.get("date", ""))[:10] == yesterday and not cell.get("score", 0):
@@ -608,336 +616,35 @@ def t_makeup(api: Api, log) -> None:
         log("  无漏签，无需补签")
 
 
-def t_first_buddy(api: Api, log) -> None:
-    if api.prog("first_buddy")[0] in ("completed", "claimed"):
-        return
-    result = api.post_json("/v2/activity/growth/buddy/first", json={}, timeout=20)
-    log("  首只Buddy: %s" % ("成功" if result.get("code") == 0 else str(result.get("msg", ""))[:40]))
-
-
-# ---------- 指定专家体验 ----------
-
-EXPERT_EXPERIENCE_TASKS = {
-    "Expert_lighthouse": {"id": "ex_2cvvUZQhDyeJ", "name": "腾讯轻量云专家", "version": "1.0.2"},
-    "WorkBuddy_Valorant": {"id": "ex_xQHHD1u5Jkua", "name": "无畏契约拼豆专家", "version": "1.2.1"},
-    "expert_use_maidehao": {"id": "ex_GDl31WahyIH0", "name": "卖得好", "profession": "中国电商运营专家", "version": "1.0.1"},
-    "expert_use_douyinyin": {"id": "ex_FbY5nlWTqDod", "name": "斗音音", "profession": "抖音策略师", "version": "1.0.2"},
-    "expert_use_shangjia_xuanchuan": {"id": "ex_Weo3x2EZuSDm", "name": "商家宣传设计师", "profession": "商家宣传页与海报设计师", "version": "1.6.0"},
-    "expert_use_bowangwang": {"id": "ex_WZY136wV5aMt", "name": "播旺旺", "profession": "直播电商教练", "version": "1.0.2"},
-}
-
-
-def experience_expert_id(value) -> str:
-    if not isinstance(value, str):
-        return ""
-    try:
-        parsed = urlparse(value.strip())
-        if parsed.fragment or parsed.username or parsed.password:
-            return ""
-        if parsed.scheme == "workbuddy" and parsed.netloc == "experts" and parsed.path in ("", "/"):
-            ids = parse_qs(parsed.query).get("expertId", [])
-            return ids[0] if len(ids) == 1 and re.fullmatch(r"ex_[A-Za-z0-9]{6,64}", ids[0]) else ""
-        if parsed.scheme not in ("https", "http"):
-            return ""
-        host = (parsed.hostname or "").lower().rstrip(".")
-        if not any(host == domain or host.endswith("." + domain) for domain in ("workbuddy.cn", "codebuddy.cn", "tencent.com")):
-            return ""
-        links = parse_qs(parsed.query).get("deeplink", [])
-        if len(links) == 1 and links[0].startswith("workbuddy://experts"):
-            return experience_expert_id(links[0])
-    except (ValueError, TypeError):
-        pass
-    return ""
-
-
-def experience_task_available(task: dict, now: float | None = None) -> tuple[bool, str]:
-    if task.get("accept_status") in ("completed", "claimed"):
-        return False, "已完成"
-    if task.get("locked"):
-        return False, "尚未解锁"
-    now = time.time() if now is None else now
-    for field, is_end in (("valid_start", False), ("valid_end", True)):
-        raw = task.get(field)
-        if raw in (None, ""):
+def _sync_subscribe_tasks(api: Api, log) -> None:
+    """同步公众号/视频号关注状态，已达标由服务端转为完成态。"""
+    payload = _get_json_retry(api, "/v2/activity/growth/subscribe-task/status", tries=2)
+    data = payload.get("data") or {}
+    for item in data.values():
+        if not isinstance(item, dict):
             continue
-        try:
-            value = str(raw).strip()
-            if isinstance(raw, (int, float)) or value.replace(".", "", 1).isdigit():
-                timestamp = float(raw)
-                if timestamp <= 0:
-                    continue
-                if timestamp > 1e11:
-                    timestamp /= 1000
-            else:
-                date = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
-                if date.tzinfo is None:
-                    date = date.replace(tzinfo=datetime.timezone(datetime.timedelta(hours=8)))
-                if len(value) == 10 and is_end:
-                    date += datetime.timedelta(days=1)
-                timestamp = date.timestamp()
-            if not is_end and now < timestamp:
-                return False, "尚未开放"
-            if is_end and now >= timestamp:
-                return False, "活动已结束"
-        except (ValueError, TypeError, OverflowError):
-            return False, "活动时间格式无法识别"
-    return True, ""
+        code = str(item.get("task_code") or "")
+        if code and str(item.get("task_status") or "") == "completed":
+            api.claim(code)
 
 
-def resolve_experience_expert(api: Api, task: dict) -> dict | None:
-    code = task.get("task_code", "")
-    spec = dict(EXPERT_EXPERIENCE_TASKS.get(code) or {})
-    official_id = experience_expert_id(task.get("jump_url"))
-    if official_id:
-        spec["id"] = official_id
-        spec["version"] = ""
-    keyword = spec.get("profession") or spec.get("name") or str(task.get("title") or "")
-    expected = spec.get("id", "")
-    matches = {}
-    for page in range(1, 4):
-        try:
-            response = api.session.post(
-                "https://www.codebuddy.cn/v2/operation-platform/market/expert/list",
-                json={"page": page, "page_size": 20, "keyword": keyword},
-                timeout=20,
-                verify=False,
-            )
-            response.raise_for_status()
-            payload = response.json()
-        except Exception:
-            break
-        if payload.get("code") not in (0, None):
-            break
-        data = payload.get("data") or {}
-        rows = data.get("experts") or data.get("items") or []
-        if not isinstance(rows, list):
-            break
-        for row in rows:
-            if not isinstance(row, dict):
-                continue
-            expert_id = row.get("expert_id") or row.get("source_id") or row.get("id")
-            name = extract_name(row.get("display_name_zh") or row.get("displayName") or row.get("name") or "")
-            profession = extract_name(row.get("profession_zh") or row.get("profession") or "")
-            meta = row.get("_meta") or {}
-            version = str(row.get("version") or (meta.get("version") if isinstance(meta, dict) else "") or "")
-            candidate = {"id": expert_id, "name": name or keyword, "profession": profession or keyword, "version": version}
-            if expected and expert_id == expected:
-                spec.update(candidate)
-                return spec
-            if not expected and keyword and keyword in (name, profession):
-                matches[expert_id] = candidate
-        if len(rows) < 20:
-            break
-    if not expected and len(matches) == 1:
-        spec.update(next(iter(matches.values())))
-    if not re.fullmatch(r"ex_[A-Za-z0-9]{6,64}", str(spec.get("id") or "")):
-        return None
-    spec.setdefault("name", keyword)
-    spec.setdefault("profession", keyword)
-    spec.setdefault("version", "")
-    return spec
-
-
-def experience_expert_chat(api: Api, expert: dict) -> dict | None:
-    prompt = "请结合你的专长，给初次使用者三条具体建议，每条一句话。"
-    model = "glm-5.2"
-    try:
-        response = api.session.post(
-            BASE + "/console/webchat/conversations",
-            json={"name": "expert-experience-" + uuid.uuid4().hex[:8]},
-            timeout=20,
-            verify=False,
-        )
-        response.raise_for_status()
-        body = response.json()
-    except Exception:
-        return None
-    if body.get("code") not in (0, None):
-        return None
-    conversation_id = (body.get("data") or {}).get("conversationId")
-    if not isinstance(conversation_id, str) or not conversation_id:
-        return None
-    growth = [
-        {
-            "eventCode": "ExpertActualUse",
-            "id": expert["id"],
-            "expertType": "agent",
-            "extra": {
-                "name": expert["name"],
-                "expertTitle": expert.get("profession", ""),
-                "expertType": "agent",
-                "source": "builtin",
-                "version": expert["version"],
-                "characterCount": len(prompt),
-            },
-        }
-    ]
-    request_id = str(uuid.uuid4())
-    meta = {
-        "codebuddy.ai": {
-            "growthEvent": json.dumps(growth, ensure_ascii=False),
-            "promptRequestId": request_id,
-            "clientSendTime": int(time.time() * 1000),
-            "userId": api.uid,
-            "mode": "LOCAL",
-            "model": model,
-            "expertId": expert["id"],
-            "expert": {"id": expert["id"], "name": expert["name"], "prompt": prompt},
-            "tags": ["expert:" + expert["id"]],
-        }
-    }
-    payload = {
-        "messages": [{"role": "user", "content": prompt}],
-        "model": model,
-        "stream": True,
-        "conversationId": conversation_id,
-        "_meta": meta,
-    }
-    headers = dict(api.session.headers)
-    headers["Accept"] = "text/event-stream"
-    text = ""
-    message_id = ""
-    finished = False
-    try:
-        with api.session.post(
-            BASE + "/console/chat/completions",
-            json=payload,
-            headers=headers,
-            stream=True,
-            timeout=90,
-            verify=False,
-        ) as response:
-            response.raise_for_status()
-            for line in response.iter_lines(decode_unicode=True):
-                if not line or not line.startswith("data:"):
-                    continue
-                raw = line[5:].strip()
-                if raw in ("[DONE]", "[完成]", "[✅完成]"):
-                    finished = True
-                    break
-                try:
-                    chunk = json.loads(raw)
-                except (ValueError, TypeError):
-                    continue
-                if not isinstance(chunk, dict):
-                    continue
-                if chunk.get("error") or chunk.get("code") not in (0, None):
-                    return None
-                if isinstance(chunk.get("id"), str) and chunk["id"]:
-                    message_id = message_id or chunk["id"]
-                for choice in chunk.get("choices") or []:
-                    delta = (choice.get("delta") or {}).get("content")
-                    if isinstance(delta, str):
-                        text += delta
-                    if choice.get("finish_reason") in ("stop", "length"):
-                        finished = True
-    except Exception:
-        return None
-    if not (finished and text.strip() and message_id):
-        return None
-    return {
-        "conversationId": conversation_id,
-        "messageId": message_id,
-        "requestId": request_id,
-        "text": text,
-        "prompt": prompt,
-        "model": model,
-    }
-
-
-def t_expert_experience_tasks(api: Api, log) -> None:
-    tasks = api.tasks()
-    if not tasks:
-        log("   专家体验: 无法读取任务列表，跳过")
-        return
-    for task in tasks:
-        code = task.get("task_code", "")
-        if code not in EXPERT_EXPERIENCE_TASKS and not code.startswith("expert_use_"):
+def t_other_tasks(api: Api, log) -> None:
+    _sync_subscribe_tasks(api, log)
+    rows = _task_rows(api)
+    handled = HANDLED_TASK_CODES | MANUAL_TASK_CODES | set(_buddy_app_codes(rows))
+    for task in rows:
+        code = str(task.get("task_code") or "")
+        status = task.get("accept_status")
+        if not code or status in ("claimed", "completed"):
             continue
-        try:
-            available, reason = experience_task_available(task)
-            if not available:
-                log("   专家体验[%s]: %s，跳过" % (code, reason))
-                continue
-            status = api.prog(code)[0]
-            if status in ("completed", "claimed"):
-                continue
-            if status in (None, "not_accepted"):
-                accepted = api.post_json(
-                    "/v2/activity/growth/tasks/accept",
-                    json={"task_codes": [code]},
-                    timeout=20,
-                )
-                if accepted.get("code") not in (0, None):
-                    log("   专家体验[%s]: 接受任务失败，跳过" % code)
-                    continue
-                status = api.prog(code)[0]
-            if status in (None, "not_accepted"):
-                log("   专家体验[%s]: 登记状态未确认，跳过" % code)
-                continue
-            expert = resolve_experience_expert(api, task)
-            if not expert:
-                log("   专家体验[%s]: 无法确认专家 ID，保留人工处理" % code)
-                continue
-            chat = experience_expert_chat(api, expert)
-            if not chat:
-                log("   专家体验[%s]: 无完整对话或服务端消息 ID，不上报" % code)
-                continue
-            api.report(
-                [
-                    {
-                        "eventCode": "expert_actual_use",
-                        "id": expert["id"],
-                        "name": expert["name"],
-                        "expertTitle": expert.get("profession", ""),
-                        "type": "",
-                        "expertType": "agent",
-                        "source": "builtin",
-                        "version": expert["version"],
-                        "mode": "LOCAL",
-                        "characterCount": len(chat["prompt"]),
-                        "conversationId": chat["conversationId"],
-                        "requestId": chat["messageId"],
-                        "messageId": chat["messageId"],
-                        "requestModelId": chat["model"],
-                        "requestModelName": chat["model"],
-                    }
-                ]
-            )
-            for delay in (2, 4, 6):
-                time.sleep(delay)
-                status, current, target = api.prog(code)
-                if status in ("completed", "claimed"):
-                    log("   专家体验[%s]: %s %s/%s，后续统一领奖" % (code, status, current, target))
-                    break
-            else:
-                log("   专家体验[%s]: 对话已完成，服务端尚未确认达标" % code)
-        except Exception as exc:
-            log("   专家体验[%s]: %s，继续其他任务" % (code, type(exc).__name__))
-
-
-def t_unknown_tasks(api: Api, log) -> None:
-    known = {
-        "create_canvas", "playbook_prompt", "RichMeow_Chat", "Library_read", "Expert_lighthouse",
-        "Expert_Philanthropy", "Hp_Appearance", "Buddy_App", "Buddy_App_QQ", "Model_chat_GLM5.2",
-        "black_cat", "Expert_team_use_3", "first_buddy", "chat_5", "skill_1", "expert_5",
-        "template_5", "automation_1", "workstation_expert",
-    }
-    known.update(EXPERT_EXPERIENCE_TASKS)
-    known.update(mini.TASKS)
-    for task in api.tasks():
-        code = task.get("task_code", "")
-        status = task.get("accept_status", "")
-        if code in known or code.startswith("expert_use_") or status in ("claimed", "completed"):
+        title = str(task.get("title") or "")
+        if code in MANUAL_TASK_CODES:
+            log("  需手动: %s %s — 在微信关注公众号/视频号满 24 小时后自动领奖" % (code, title))
             continue
-        description = str(task.get("task_desc", ""))[:50]
-        title = task.get("title", "")
-        if "subscribe" in code.lower() or "公众号" in title + description:
-            log("  新任务需手动: %s %s (%s) — 需微信扫码关注公众号" % (code, title, description))
-        elif "donat" in code.lower() or "捐款" in description or "公益" in title:
-            log("  新任务需手动: %s %s (%s) — 涉及真实捐款" % (code, title, description))
-        else:
-            log("  未覆盖新任务: %s %s (%s) — 请反馈更新脚本" % (code, title, description))
+        if code in handled:
+            continue
+        description = str(task.get("task_desc", task.get("description", "")) or "")
+        log("  未覆盖任务: %s %s (%s) — 请反馈更新脚本" % (code, title, description[:50]))
 
 
 # ---------- 单账号全流程 ----------
@@ -973,7 +680,8 @@ def run_account(index: int, token: str, query_only: bool = False) -> dict:
     credit_info = query_credits(api)
     usage = query_usage(api)
     energy = (api.get_json("/v2/activity/growth/energy").get("data") or {}).get("balance")
-    streak = ((api.get_json("/v2/activity/growth/streak").get("data") or {}).get("streak") or {})
+    streak_payload = api.get_json("/v2/activity/growth/streak").get("data") or {}
+    streak = streak_payload.get("streak") or {}
     log(
         "积分: 合计%s（%s）%s"
         % (credit_info["total"], credit_info["text"], " [付费]" if credit_info["paid"] else "")
@@ -1000,38 +708,34 @@ def run_account(index: int, token: str, query_only: bool = False) -> dict:
     if query_only:
         return summary
 
-    log("  ── 云端任务 ──")
+    log("  -- 每日活跃 --")
+    t_daily_activity(api, log)
+
+    log("  -- 云端任务 --")
+    t_first_buddy(api, log)
     t_accept_all(api, log)
     sign = t_sign(api, log)
     if sign:
-        summary.update(
-            {"sign_credit": sign.get("credit", "?"), "sign_streak": sign.get("streak_days", "?")}
-        )
-    t_team_3(api, log)
+        summary.update({"sign_credit": sign.get("credit", "?"), "sign_streak": sign.get("streak_days", "?")})
     t_buddy_apps(api, log)
-    t_theme(api, log)
-    t_library(api, log)
-    t_canvas_automation(api, log)
-    t_expert_5(api, log)
-    t_expert_experience_tasks(api, log)
-    mini.run(api, log)
-    t_template_5(api, log)
-    t_glm52(api, log)
-    t_black_cat(api, log)
+
+    log("  -- 活动任务 --")
+    campaign.run(api, log)
+
+    log("  -- 互动玩法 --")
     t_badges(api, log)
     t_lottery(api, log)
     t_blindbox(api, log)
     t_buddy_info(api, log)
     t_travel(api, log)
-    t_redeem(api, log, streak.get("days"))
+    t_redeem(api, log, streak_payload)
     t_gift_compensation(api, log)
-    t_first_buddy(api, log)
     t_makeup(api, log)
-    t_unknown_tasks(api, log)
+    t_other_tasks(api, log)
 
-    log("  ── 领奖 ──")
+    log("  -- 领奖 --")
     claimed = 0
-    for task in api.tasks():
+    for task in _task_rows(api):
         if task.get("accept_status") == "completed":
             api.claim(task.get("task_code", ""))
             claimed += 1
@@ -1039,16 +743,19 @@ def run_account(index: int, token: str, query_only: bool = False) -> dict:
     if claimed == 0:
         log("   无待领奖励")
 
-    all_tasks = api.tasks()
+    all_tasks = _task_rows(api)
     done = sum(1 for task in all_tasks if task.get("accept_status") in ("claimed", "completed"))
-    rest = [task.get("task_code") for task in all_tasks if task.get("accept_status") not in ("claimed", "completed")]
+    rest = [
+        task.get("task_code")
+        for task in all_tasks
+        if task.get("accept_status") not in ("claimed", "completed")
+    ]
     profile = api.get_json("/v2/activity/growth/profile").get("data") or {}
     summary.update({"done": done, "total": len(all_tasks), "rest": rest, "level": profile.get("level", "?")})
     log(
         "完成%s/%s 等级%s 剩余: %s"
         % (done, len(all_tasks), profile.get("level", "?"), ", ".join(rest) if rest else "无")
     )
-    # 运行结束后再查一次积分，把签到之外的活动收益也汇总出来（兑换会减少积分，按净增显示）
     after_credits = query_credits(api)
     if after_credits["total"] not in (None, "?", "未知"):
         summary["credits"] = after_credits["total"]

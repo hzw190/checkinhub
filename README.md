@@ -6,6 +6,8 @@
 [![Last commit](https://img.shields.io/github/last-commit/hzw190/checkinhub)](https://github.com/hzw190/checkinhub/commits/main)
 [![Stars](https://img.shields.io/github/stars/hzw190/checkinhub)](https://github.com/hzw190/checkinhub/stargazers)
 
+> **提醒**：如果同时使用其他 WorkBuddy 中转或路由插件（如 magpie 等），建议自行配置为本地运行并采用 Token 单一刷新者策略：由其中一个主任务管理登录态续期，其他工具（如本项目的自动签到）只读 access token，避免同一账号多会话互相挤下线。
+
 每天自动签到：**WorkBuddy、百度贴吧、B站、网易云音乐**。
 
 一个仓库、一个 GitHub Actions 工作流就能跑完，不需要服务器，也不需要一直开着电脑。
@@ -59,7 +61,7 @@ GitHub Actions 的定时任务由平台统一调度，实际触发经常比设�
 
 | 平台 | 自动完成 |
 | --- | --- |
-| **WorkBuddy** | 每日签到（积分 + 连签）；接受全部云端任务；团队 3 人、Buddy 应用、主题、资料库、画布自动化、专家任务 5 个、专家体验、模板 5 个、GLM5.2、黑猫；小程序任务（对话、专家、定时任务、灵感）；徽章、抽奖、盲盒、Buddy 信息与旅行（出发 / 领礼）；积分兑换、补偿礼包、首个 Buddy、补签；统一领取所有已完成任务的奖励；Token 自动续期（间隔 10 天或剩余不足 7 天时）；推送里汇总当天签到之外的活动积分 |
+| **WorkBuddy** | 每日活跃与每日签到（积分 + 连签）；发现应用类 Buddy 任务；星巴克协作活动（对话、专家、App）；首只 Buddy、徽章、抽奖、盲盒、Buddy 信息与旅行（领取 / 出发）、连签兑换、补签、礼包补偿；统一领取已完成任务奖励；关注公众号/视频号任务提示手动；Token 自动续期（间隔 10 天或剩余不足 7 天时）；推送里汇总当天签到之外的活动积分 |
 | **百度贴吧** | 用 BDUSS 换 tbs，拉取全部关注贴吧，逐吧签到；失败的 15 秒后刷新 tbs 再重试一轮 |
 | **B站** | 大会员签到、领经验包、领取未领权益、漫画大会员礼包；粉丝牌点亮（只点亮正在直播房间的未点亮勋章）；银瓜子兑换硬币；主站观看心跳上报；分享第一个推荐视频（默认开启；先访问首页再分享，-403 时换视频重试一次）；首页推荐视频投币（默认最多 5 枚，6 级后停止，按每日 50 经验封顶） |
 | **网易云音乐** | 黑胶乐签；会员任务奖励一键领取；云贝签到；听歌打卡（歌单前 30 首逐首上报，需配歌单 ID）；免费听（先拉广告、停留 6 秒再领，按 `gainFlag` 判定真实结果）；云贝任务（听歌时长兑云贝等，默认领取全部已完成任务）；云贝增强（预约领云贝、连签抽奖、红心/关注一次、统一领奖、当日流水核对）；小众听歌（默认关闭，每首 150 云贝，单日上限 10 首；服务端每次下发的推荐歌单数量不固定，第一次拉几首就做几首） |
@@ -157,6 +159,7 @@ python tools/workbuddy-token/workbuddy_login.py
 | --- | --- | --- |
 | `STATE_REPO` | 公开仓库需要：独立的私有状态仓库，保存 WorkBuddy 轮换后的 Token | 私有仓库会直接写回本仓库；公开仓库则不保存 |
 | `STATE_REPO_TOKEN` | 对 `STATE_REPO` 有 Contents 读写权限的 fine-grained PAT | 同上 |
+| `WORKBUDDY_SKIP_CAMPAIGN_APP` | 设 `1` 跳过星巴克协作活动的 App 云端对话任务（少 100 积分/账号） | 默认执行 |
 | `NETEASE_API_BASE` | 自己的网易云 API 实例地址 | 工作流会临时启动一个，跑完销毁 |
 | `NETEASE_VIP_REWARD` | 设 `0` 关闭会员任务奖励一键领取（默认开启） | 默认开启 |
 | `NETEASE_FREE_LISTEN_MINUTES` | 免费听目标时长（分钟），决定最多尝试几轮 | 1440 |
@@ -352,7 +355,7 @@ SERVERCHAN_SENDKEY=你的SendKey CHECKIN_PUSH=1 python -m checkin all
 - 补跑原因：服务端白天下发的推荐歌单可能只有 4-10 首，脚本第一次拉几首就做几首；晚上的补跑会重新拉歌单继续做，直到当天 10 首上限。日志里会记录「本次推荐 N 首」。想在本机手动补跑，用 `run_local.py indie`。
 - 晚间补跑结果会写到 `state/indie_night.json`（只含推荐数、完成数、云贝数，不含任何凭据），第二天中午的推送会多一行「昨日小众听歌晚间补跑：账号N 完成 X/Y 次（+Z 云贝）」。本地跑同样生效；Actions 会把这个文件自动提交到主仓库。
 - 云贝增强任务（预约/连签/红心/关注）会让 12:00 的运行多花约 1 分钟，失败只记录、不中断。
-- WorkBuddy 的「夜猫子」只在 23:00–08:00 计数，中午这次会跳过；「旅行」也需要早上出发，中午可能领不到礼物。想拿满这两个任务，可以在本机早上补跑一次 `python -m checkin workbuddy`。
+- WorkBuddy 的「旅行」在中午可能是已领取或已出发状态；想当天更早出发一次，可以在本机早上补跑 `python -m checkin workbuddy`。
 - 也可以在 Actions 页面手动运行，并选择只跑某一个平台；手动选 `all` 会跑全部。
 - GitHub 的 `schedule` 在整点和高负载时可能延迟（实测有延迟数小时的情况）。对时间敏感的任务，建议放本机跑，Actions 只做兜底。
 - 网易云用到的加密服务只在运行期间临时启动，跑完即销毁，Cookie 不会离开 GitHub；npm 包会缓存到 `~/.npm/_npx`，启动失败自动重启一次，接口偶发 502/503/504 会退避重试一次。
@@ -409,7 +412,7 @@ python -m unittest discover -s tests
 checkin/                    签到主程序（Python）
   __main__.py               命令行入口：all / 单平台 / --list / --dry-run
   common.py                 环境变量、Session、日志、账号解析
-  workbuddy/                auth.py（Token 池） client.py（API） tasks.py（任务）
+  workbuddy/                auth.py（Token 池） client.py（API） campaign.py（活动任务） tasks.py（每日任务）
   tieba.py
   bilibili.py
   netease.py
@@ -432,6 +435,11 @@ tests/                      单元测试
 - 建议使用私有仓库；如果公开，至少确保 Secrets 里没有可被读取的内容（Secrets 本身不会暴露）。
 
 ## 更新日志
+
+### 2026-12-22
+
+- WorkBuddy：补充登录态使用提醒，若同时使用其它中转或路由插件，建议自行配置为本地单一刷新者策略，避免账号互相挤下线。
+- WorkBuddy：按当前下发的任务更新每日流程，移除已下线的旧任务，加入发现应用和星巴克协作活动，修复每日活跃和旅行。
 
 ### 2026-12-14
 

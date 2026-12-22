@@ -42,6 +42,8 @@ jobs:
       # 北京时间 20:20 的那次 schedule 只补跑网易云小众听歌，不推送。
       NIGHTLY: ${{ github.event.schedule == '20 12 * * *' && '1' || '0' }}
       WORKBUDDY_REFRESH_TOKEN: ${{ secrets.WORKBUDDY_REFRESH_TOKEN }}
+      # 星巴克协作活动的 App 云端对话任务（会产生一条会话记录，跑完自动清理）；想跳过可设为 1。
+      WORKBUDDY_SKIP_CAMPAIGN_APP: ${{ vars.WORKBUDDY_SKIP_CAMPAIGN_APP || '0' }}
       TIEBA_BDUSS: ${{ secrets.TIEBA_BDUSS }}
       BILIBILI_ACCOUNTS: ${{ secrets.BILIBILI_ACCOUNTS }}
       NETEASE_ACCOUNTS: ${{ secrets.NETEASE_ACCOUNTS }}
