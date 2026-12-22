@@ -11,9 +11,7 @@ import json
 import os
 from datetime import datetime, timedelta, timezone
 
-import requests
-
-from .common import ROOT, TIMEOUT, Result, env
+from .common import ROOT, TIMEOUT, Result, env, make_session
 
 SERVERCHAN_URL = "https://sctapi.ftqq.com/%s.send"
 BEIJING = timezone(timedelta(hours=8))
@@ -125,7 +123,8 @@ def send(title: str, body: str) -> bool:
     if not key:
         return False
     try:
-        response = requests.post(
+        session = make_session()
+        response = session.post(
             SERVERCHAN_URL % key,
             data={"title": title, "desp": body},
             timeout=TIMEOUT,
