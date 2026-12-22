@@ -6,7 +6,7 @@
 [![Last commit](https://img.shields.io/github/last-commit/hzw190/checkinhub)](https://github.com/hzw190/checkinhub/commits/main)
 [![Stars](https://img.shields.io/github/stars/hzw190/checkinhub)](https://github.com/hzw190/checkinhub/stargazers)
 
-> **提醒**：如果同时使用其他 WorkBuddy 中转或路由插件（如 magpie 等），建议自行配置为本地运行并采用 Token 单一刷新者策略：由其中一个主任务管理登录态续期，其他工具（如本项目的自动签到）只读 access token，避免同一账号多会话互相挤下线。
+> **提醒**：由于 WorkBuddy 官方日益严格的多端登录风控策略，如果同时使用其他 WorkBuddy 中转或路由插件（如 magpie 等），建议自行配置为本地运行并采用 Token 单一刷新者策略：由其中一个主任务管理登录态续期，其他工具（如本项目的自动签到）只读 access token，避免同一账号多会话互相挤下线。
 
 每天自动签到：**WorkBuddy、百度贴吧、B站、网易云音乐**。
 
